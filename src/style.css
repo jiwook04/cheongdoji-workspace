@@ -10,8 +10,8 @@
   --border-strong: #cbd5e1;
 
   --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
+  --text-secondary: #1e293b;
+  --text-muted: #475569;
 
   --accent: #1d4ed8;
   --accent-hover: #1e40af;
@@ -39,7 +39,7 @@ body {
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: 'Pretendard', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 14.5px;
+  font-size: 14px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
@@ -92,10 +92,10 @@ button {
 
 .brand small {
   display: block;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-muted);
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   margin-top: 2px;
 }
 
@@ -119,9 +119,9 @@ button {
 }
 
 .nav-caption {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
   padding: 14px 10px 6px;
 }
@@ -236,7 +236,7 @@ button {
 }
 
 .version {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
   padding: 6px 8px 0;
 }
@@ -351,16 +351,16 @@ button {
 }
 
 .eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
   margin: 0 0 4px;
 }
 
 .welcome h1 {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.015em;
   margin: 0 0 4px;
@@ -369,7 +369,7 @@ button {
 
 .welcome p:not(.eyebrow) {
   font-size: 13.5px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   margin: 0;
 }
 
@@ -442,8 +442,8 @@ button {
 .dashboard-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
 .panel,
@@ -451,7 +451,7 @@ button {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
-  padding: 16px 18px;
+  padding: 18px 20px;
 }
 
 .dash-card {
@@ -460,8 +460,8 @@ button {
 
 .dash-card-head {
   background: transparent;
-  margin: 0 0 12px;
-  padding: 0 0 10px;
+  margin: 0 0 14px;
+  padding: 0 0 12px;
   border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
 }
@@ -486,6 +486,7 @@ button {
 .panel-head p,
 .calendar-head p {
   font-size: 12.5px;
+  font-weight: 400;
   color: var(--text-muted);
   margin: 3px 0 0;
 }
@@ -545,7 +546,7 @@ button {
 .notice-feed-list {
   max-height: 248px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -556,7 +557,7 @@ button {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 11px 14px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -569,7 +570,7 @@ button {
 }
 
 .notice-row-item.is-normal {
-  background: #fcfcfd;
+  background: var(--bg-surface);
   border-color: var(--border-subtle);
 }
 
@@ -581,19 +582,20 @@ button {
 .notice-row-header {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 3px;
+  gap: 8px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
 }
 
 .notice-pinned-badge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: var(--radius-control);
   background: var(--accent);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -601,31 +603,33 @@ button {
 .notice-normal-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: var(--radius-control);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   flex-shrink: 0;
 }
 
 .notice-row-title {
-  font-size: 14px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.notice-row-item.is-normal .notice-row-title {
   font-weight: 700;
   color: var(--text-primary);
 }
 
-.notice-row-item.is-normal .notice-row-title {
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
 .notice-row-content {
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 400;
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.55;
   white-space: pre-line;
 }
 
@@ -633,14 +637,14 @@ button {
   color: var(--text-muted);
 }
 
-/* 2. 일정 목록 & 오늘의 일정 Empty State */
+/* 2. 일정 목록 & 이번 주 주요 일정 구조화 */
 .schedule-feed-list {
   display: flex;
   flex-direction: column;
 }
 
 .schedule-feed-row {
-  padding: 10px 4px;
+  padding: 12px 4px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -653,8 +657,8 @@ button {
   border: 1px solid var(--accent-border);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-control);
-  padding: 10px 12px;
-  margin-bottom: 8px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
   border-bottom-width: 1px;
 }
 
@@ -665,30 +669,62 @@ button {
 .dash-item-title-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 .dash-item-title {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 700;
   color: var(--text-primary);
+  line-height: 1.4;
 }
 
 .dash-item-body {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.schedule-detail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.schedule-detail-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  flex-wrap: wrap;
+}
+
+.schedule-detail-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  min-width: 42px;
+}
+
+.schedule-detail-value {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
 .pin-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: var(--radius-control);
   background: var(--accent);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -698,7 +734,7 @@ button {
   color: var(--text-secondary);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: var(--radius-control);
 }
 
@@ -706,16 +742,17 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
   flex-wrap: wrap;
 }
 
 .detail-desc {
   margin: 6px 0 0;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.5;
 }
 
 .empty-state-box {
@@ -731,15 +768,15 @@ button {
 }
 
 .empty-state-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .empty-state-desc {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text-muted);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
 /* 3. 사후관리 활동 현황 & 목표 대비 진행률 */
@@ -752,13 +789,13 @@ button {
 .followup-metrics-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .metric-box {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
-  padding: 12px 14px;
+  padding: 13px 15px;
   background: var(--bg-app);
 }
 
@@ -769,14 +806,14 @@ button {
 
 .metric-label {
   display: block;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 4px;
 }
 
 .metric-value {
-  font-size: 24px;
+  font-size: 25px;
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.2;
@@ -784,20 +821,22 @@ button {
 }
 
 .metric-value small {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   color: var(--text-muted);
   margin-left: 3px;
 }
 
 .metric-note {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 400;
   color: var(--text-muted);
-  margin: 4px 0 0;
+  margin: 5px 0 0;
+  line-height: 1.4;
 }
 
 .followup-progress-box {
-  padding: 12px 14px;
+  padding: 13px 15px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--bg-surface);
@@ -807,7 +846,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 8px;
@@ -815,7 +854,7 @@ button {
 }
 
 .followup-progress-head b {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--accent);
 }
@@ -836,13 +875,13 @@ button {
 .followup-progress-foot {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-muted);
-  margin-top: 6px;
+  margin-top: 7px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 5. 참여자 모집 일정: 기수별 기간 목록 */
+/* 참여자 모집 일정: 기수별 기간 목록 */
 .cohort-select {
   height: 32px;
   border: 1px solid var(--border-strong);
@@ -867,7 +906,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 11px 14px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -878,7 +917,7 @@ button {
 }
 
 .course-badge {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: var(--radius-control);
@@ -922,7 +961,7 @@ button {
 }
 
 .page-heading h1 {
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.015em;
   margin: 0 0 4px;
@@ -1255,7 +1294,7 @@ tbody tr:hover {
   padding: 2px 8px;
   border-radius: var(--radius-control);
   border: 1px solid var(--border-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1395,22 +1434,22 @@ tbody tr:hover {
 }
 
 .cal-ev-cat {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: var(--radius-control);
 }
 
 .cal-ev-time {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .cal-ev-title {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
   word-break: break-word;
 }
 
@@ -1420,20 +1459,20 @@ tbody tr:hover {
   justify-content: space-between;
   width: 100%;
   gap: 6px;
-  font-size: 11px;
-  opacity: 0.9;
+  font-size: 12px;
+  opacity: 0.92;
 }
 
 .cal-ev-line-managers {
-  font-size: 11px;
-  opacity: 0.9;
+  font-size: 12px;
+  opacity: 0.92;
   word-break: break-word;
 }
 
 .cal-ev-desc {
-  font-size: 11px;
-  opacity: 0.85;
-  line-height: 1.3;
+  font-size: 12px;
+  opacity: 0.88;
+  line-height: 1.35;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1546,7 +1585,7 @@ tbody tr:hover {
 }
 
 .order-badge {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
@@ -1780,7 +1819,7 @@ tbody tr:hover {
   min-width: 40px;
   padding: 3px 7px;
   border-radius: var(--radius-control);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
@@ -1802,7 +1841,7 @@ tbody tr:hover {
 .manager-group-label {
   display: inline-flex;
   width: fit-content;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: var(--radius-control);
@@ -1825,7 +1864,7 @@ tbody tr:hover {
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -1836,7 +1875,7 @@ tbody tr:hover {
 }
 
 .selected-managers-summary {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-secondary);
 }
 
@@ -1954,7 +1993,7 @@ tbody tr:hover {
   border: 0;
   background: none;
   color: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -2095,7 +2134,7 @@ tbody tr:hover {
 
 .setup-card ol {
   padding-left: 18px;
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.9;
   color: var(--text-secondary);
 }
@@ -2231,4 +2270,4 @@ tbody tr:hover {
   .modal {
     padding: 16px;
   }
-} 
+}

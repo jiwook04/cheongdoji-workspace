@@ -3209,8 +3209,8 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
         />
       ) : (
         <>
-          {/* 1. 공지사항: 고정 공지와 일반 공지의 시각적 차이를 명확히 하고 스크롤 높이 제한 */}
-          <section className="panel dash-card" style={{ marginBottom: '14px' }}>
+          {/* 공지사항: 공지 유형·제목·본문 위계 및 고정/일반 구분 */}
+          <section className="panel dash-card">
             <div className="panel-head dash-card-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="section-icon-box">
@@ -3237,12 +3237,12 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                       <div className="notice-row-header">
                         {n.pinned ? (
                           <span className="notice-pinned-badge">
-                            <Pin size={11} /> 고정 공지
+                            <Pin size={12} /> 고정 공지
                           </span>
                         ) : (
                           <span className="notice-normal-badge">일반 공지</span>
                         )}
-                        <b className="notice-row-title">{n.title || '공지사항'}</b>
+                        <span className="notice-row-title">{n.title || '공지사항'}</span>
                       </div>
                       <div className="notice-row-content">{n.content || '-'}</div>
                     </div>
@@ -3254,7 +3254,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             )}
           </section>
 
-          {/* 2. 오늘의 일정 & 이번주 주요 일정 */}
+          {/* 오늘의 일정 & 이번 주 주요 일정 */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
@@ -3280,25 +3280,33 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                         <div className="dash-item-title-row">
                           <span className="pin-badge">오늘</span>
                           <span className="program-tag">[{s.category || '일정'}]</span>
-                          <b className="dash-item-title">{s.title}</b>
+                          <span className="dash-item-title">{s.title}</span>
                           {Number(s.expected_count) > 0 && (
                             <span className="pill">{s.expected_count}명</span>
                           )}
                         </div>
-                        <div className="dash-item-body">
-                          <span className="meta-line">
-                            {timeText && (
-                              <>
-                                <Clock3 size={13} /> {timeText}
-                              </>
-                            )}
-                            {s.location ? `${timeText ? ' · ' : ''}장소: ${s.location}` : ''}
-                            {mgrs.length
-                              ? `${timeText || s.location ? ' · ' : ''}담당: ${mgrs.join(', ')}`
-                              : ''}
-                          </span>
-                          {s.description && <p className="detail-desc">{s.description}</p>}
+                        <div className="schedule-detail-stack">
+                          <div className="schedule-detail-line">
+                            <span className="schedule-detail-label">일시</span>
+                            <span className="schedule-detail-value">
+                              {formatKoreanDateShort(s.start_at)}
+                              {timeText ? ` ${timeText}` : ''}
+                            </span>
+                          </div>
+                          {s.location && (
+                            <div className="schedule-detail-line">
+                              <span className="schedule-detail-label">장소</span>
+                              <span className="schedule-detail-value">{s.location}</span>
+                            </div>
+                          )}
+                          {mgrs.length > 0 && (
+                            <div className="schedule-detail-line">
+                              <span className="schedule-detail-label">담당자</span>
+                              <span className="schedule-detail-value">{mgrs.join(', ')}</span>
+                            </div>
+                          )}
                         </div>
+                        {s.description && <p className="detail-desc">{s.description}</p>}
                       </div>
                     );
                   })}
@@ -3352,20 +3360,33 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                         <div className="dash-item-title-row">
                           {isTodayItem && <span className="pin-badge">오늘</span>}
                           <span className="program-tag">[{s.category || '프로그램'}]</span>
-                          <b className="dash-item-title">{s.title}</b>
+                          <span className="dash-item-title">{s.title}</span>
                           {Number(s.expected_count) > 0 && (
                             <span className="pill">{s.expected_count}명</span>
                           )}
                         </div>
-                        <div className="dash-item-body">
-                          <span className="meta-line">
-                            <CalendarDays size={13} /> {formatKoreanDateShort(s.start_at)}
-                            {timeText ? ` ${timeText}` : ''}
-                            {s.location ? ` · ${s.location}` : ''}
-                            {mgrs.length ? ` · 담당: ${mgrs.join(', ')}` : ''}
-                          </span>
-                          {s.description && <p className="detail-desc">{s.description}</p>}
+
+                        <div className="schedule-detail-stack">
+                          <div className="schedule-detail-line">
+                            <span className="schedule-detail-label">일시</span>
+                            <span className="schedule-detail-value">
+                              {formatKoreanDateShort(s.start_at)}
+                              {timeText ? ` · ${timeText}` : ''}
+                            </span>
+                          </div>
+                          <div className="schedule-detail-line">
+                            <span className="schedule-detail-label">장소</span>
+                            <span className="schedule-detail-value">{s.location || '-'}</span>
+                          </div>
+                          <div className="schedule-detail-line">
+                            <span className="schedule-detail-label">담당자</span>
+                            <span className="schedule-detail-value">
+                              {mgrs.length > 0 ? mgrs.join(', ') : '-'}
+                            </span>
+                          </div>
                         </div>
+
+                        {s.description && <p className="detail-desc">{s.description}</p>}
                       </div>
                     );
                   })}
@@ -3376,13 +3397,13 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             </section>
           </div>
 
-          {/* 3 & 5. 사후관리 활동 현황(진행률 포함) & 참여자 모집 일정(목록형) */}
+          {/* 사후관리 활동 현황 & 참여자 모집 일정 */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
                   <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
-                  <p>사후관리 일정 참여 인원 및 목표 대비 진행률</p>
+                  <p>누적 참여 인원, 남은 활동 수 및 목표 대비 진행률</p>
                 </div>
                 <button className="text-button" onClick={() => onNavigate('schedules')}>
                   일정 등록 →
@@ -3392,25 +3413,27 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
               <div className="followup-summary-stack">
                 <div className="followup-metrics-row">
                   <div className="metric-box primary-metric">
-                    <span className="metric-label">사후관리 전체 참여 인원</span>
+                    <span className="metric-label">누적 참여 인원</span>
                     <div className="metric-value">
                       {totalFollowupParticipants}
                       <small>명</small>
                     </div>
                     <p className="metric-note">
                       {scheduleFollowupHeadcount > 0
-                        ? `사후관리 일정 ${completedFollowupCount}건 누적 인원`
-                        : '사후관리 출석·참여 기록 기준'}
+                        ? `사후관리 일정 ${completedFollowupCount}건 합산 인원`
+                        : '사후관리 참여 기록 기준 인원'}
                     </p>
                   </div>
 
                   <div className="metric-box">
-                    <span className="metric-label">남은 사후관리 활동</span>
+                    <span className="metric-label">남은 활동 수</span>
                     <div className="metric-value">
                       {remainingFollowups}
                       <small>건</small>
                     </div>
-                    <p className="metric-note">목표 {targetFollowups}건 대비 잔여</p>
+                    <p className="metric-note">
+                      목표 {targetFollowups}건 중 {completedFollowupCount}건 진행
+                    </p>
                   </div>
                 </div>
 
