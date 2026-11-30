@@ -3255,6 +3255,50 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   const activeRecruit = dashConfig.recruit_cohorts?.[selectedCohort] || { short: '', mid: '', long: '' };
   const hasBannerImage = Boolean(dashConfig.banner_image);
 
+  // 기수별 참여자 비율 원형 그래프 데이터
+  const cohortChartData = useMemo(() => {
+    const participantsList = rows.participants || [];
+    const totalCount = participantsList.length;
+    if (!totalCount) return { total: 0, slices: [] };
+
+    const countMap = {};
+    participantsList.forEach((p) => {
+      const cName = String(p.cohort || '미지정').trim() || '미지정';
+      countMap[cName] = (countMap[cName] || 0) + 1;
+    });
+
+    const orderedCohorts = Array.from(new Set([...cohortKeys, ...Object.keys(countMap)])).filter(
+      (cName) => (countMap[cName] || 0) > 0
+    );
+
+    const radius = 54;
+    const circumference = 2 * Math.PI * radius;
+    let accumulatedPercent = 0;
+
+    const slices = orderedCohorts.map((cName) => {
+      const count = countMap[cName] || 0;
+      const pct = Math.round((count / totalCount) * 100);
+      const exactRatio = count / totalCount;
+      const dashLength = exactRatio * circumference;
+      const dashOffset = -(accumulatedPercent * circumference);
+      accumulatedPercent += exactRatio;
+      const st = getCohortStyle(cName);
+
+      return {
+        cohort: cName,
+        count,
+        pct,
+        strokeColor: st.border,
+        badgeBg: st.bg,
+        badgeText: st.text,
+        dashArray: `${dashLength} ${circumference}`,
+        dashOffset
+      };
+    });
+
+    return { total: totalCount, slices };
+  }, [rows.participants, cohortKeys]);
+
   return (
     <>
       <div
@@ -3304,75 +3348,53 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
           }}
         />
       ) : (
-        <>
-          {/* 공지사항: 공지 유형·제목·본문 위계 및 고정/일반 구분 */}
-<section className="panel dash-card">
-              <div className="panel-head dash-card-head">
+        <div className="dashboard-rows-stack">
+          {/* 첫 번째 줄: 공지사항 및 전달사항 */}
+          <section className="panel dash-card">
+            <div className="panel-head dash-card-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span className="section-icon-box">
+                  <Megaphone size={16} />
+                </span>
                 <div>
-                  <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
-                  <p>현재 시각 기준 참여인원·남은 인원·남은 활동수 및 진행률</p>
-                </div>
-                <button className="text-button" onClick={() => onNavigate('schedules')}>
-                  일정 등록 →
-                </button>
-              </div>
-
-              <div className="followup-summary-stack">
-                <div className="followup-metrics-grid-3">
-                  <div className="metric-box tone-current">
-                    <span className="metric-label">현재까지 참여인원</span>
-                    <div className="metric-value">
-                      {elapsedFollowupHeadcount}
-                      <small>명</small>
-                    </div>
-                    <p className="metric-note">
-                      현재 시각 이전 일정 {elapsedFollowupCount}건 합산
-                    </p>
-                  </div>
-
-                  <div className="metric-box tone-remaining-people">
-                    <span className="metric-label">남은 참여인원</span>
-                    <div className="metric-value">
-                      {remainingFollowupHeadcount}
-                      <small>명</small>
-                    </div>
-                    <p className="metric-note">
-                      예정 일정 {remainingFollowupSchedules.length}건 기준
-                    </p>
-                  </div>
-
-                  <div className="metric-box tone-remaining-tasks">
-                    <span className="metric-label">남은 활동수</span>
-                    <div className="metric-value">
-                      {remainingFollowupCount}
-                      <small>건</small>
-                    </div>
-                    <p className="metric-note">
-                      목표 {targetFollowups}건 중 {elapsedFollowupCount}건 경과
-                    </p>
-                  </div>
-                </div>
-
-                <div className="followup-progress-box">
-                  <div className="followup-progress-head">
-                    <span>목표 대비 진행률 (현재 기준)</span>
-                    <b>{progressPercent}%</b>
-                  </div>
-                  <div className="followup-progress-track">
-                    <div
-                      className="followup-progress-fill"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                  <div className="followup-progress-foot">
-                    <span>현재까지 진행 {elapsedFollowupCount}건</span>
-                    <span>목표 {targetFollowups}건</span>
-                  </div>
+                  <h2>공지사항 및 주요 전달사항</h2>
+                  <p>고정 공지 우선 표시 · 일반 공지 목록 스크롤 영역</p>
                 </div>
               </div>
-            </section>
+              <button type="button" className="text-button" onClick={() => setDashTab('edit')}>
+                순서·고정 수정 →
+              </button>
+            </div>
 
-          {/* 오늘의 일정 & 이번 주 주요 일정 */}
+            {sortedNotices.length ? (
+              <div className="notice-feed-list">
+                {sortedNotices.map((n, i) => (
+                  <div
+                    className={'notice-row-item ' + (n.pinned ? 'is-pinned' : 'is-normal')}
+                    key={n.id || i}
+                  >
+                    <div className="notice-row-main">
+                      <div className="notice-row-header">
+                        {n.pinned ? (
+                          <span className="notice-pinned-badge">
+                            <Pin size={12} /> 고정 공지
+                          </span>
+                        ) : (
+                          <span className="notice-normal-badge">일반 공지</span>
+                        )}
+                        <span className="notice-row-title">{n.title || '공지사항'}</span>
+                      </div>
+                      <div className="notice-row-content">{n.content || '-'}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Empty text="등록된 공지사항이 없습니다." />
+            )}
+          </section>
+
+          {/* 두 번째 줄: 오늘의 일정 & 이번주 주요 일정 */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
@@ -3383,7 +3405,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                   </div>
                   <p>{dashConfig.today_section_sub || `${today} 기준 예정 일정`}</p>
                 </div>
-                <button className="text-button" onClick={() => onNavigate('schedules')}>
+                <button type="button" className="text-button" onClick={() => onNavigate('schedules')}>
                   사업단 일정 →
                 </button>
               </div>
@@ -3459,7 +3481,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                     {dashConfig.week_section_sub || `${weekRange.start} ~ ${weekRange.end}`}
                   </p>
                 </div>
-                <button className="text-button" onClick={() => onNavigate('schedules')}>
+                <button type="button" className="text-button" onClick={() => onNavigate('schedules')}>
                   전체 보기 →
                 </button>
               </div>
@@ -3515,74 +3537,75 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             </section>
           </div>
 
-          {/* 사후관리 활동 현황 & 참여자 모집 일정 */}
+          {/* 세 번째 줄: 사후관리 활동현황 (전체 한 줄) */}
+          <section className="panel dash-card">
+            <div className="panel-head dash-card-head">
+              <div>
+                <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
+                <p>현재 시각 기준 참여인원·남은 인원·남은 활동수 및 목표 대비 진행률</p>
+              </div>
+              <button type="button" className="text-button" onClick={() => onNavigate('schedules')}>
+                일정 등록 →
+              </button>
+            </div>
+
+            <div className="followup-summary-stack">
+              <div className="followup-metrics-grid-3">
+                <div className="metric-box tone-current">
+                  <span className="metric-label">현재까지 참여인원</span>
+                  <div className="metric-value">
+                    {elapsedFollowupHeadcount}
+                    <small>명</small>
+                  </div>
+                  <p className="metric-note">
+                    현재 시각 이전 일정 {elapsedFollowupCount}건 합산
+                  </p>
+                </div>
+
+                <div className="metric-box tone-remaining-people">
+                  <span className="metric-label">남은 참여인원</span>
+                  <div className="metric-value">
+                    {remainingFollowupHeadcount}
+                    <small>명</small>
+                  </div>
+                  <p className="metric-note">
+                    예정 일정 {remainingFollowupSchedules.length}건 기준
+                  </p>
+                </div>
+
+                <div className="metric-box tone-remaining-tasks">
+                  <span className="metric-label">남은 활동수</span>
+                  <div className="metric-value">
+                    {remainingFollowupCount}
+                    <small>건</small>
+                  </div>
+                  <p className="metric-note">
+                    목표 {targetFollowups}건 중 {elapsedFollowupCount}건 경과
+                  </p>
+                </div>
+              </div>
+
+              <div className="followup-progress-box">
+                <div className="followup-progress-head">
+                  <span>목표 대비 진행률 (현재 기준)</span>
+                  <b>{progressPercent}%</b>
+                </div>
+                <div className="followup-progress-track">
+                  <div
+                    className="followup-progress-fill"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <div className="followup-progress-foot">
+                  <span>현재까지 진행 {elapsedFollowupCount}건</span>
+                  <span>목표 {targetFollowups}건</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 네 번째 줄: 참여자 모집 일정(반칸) + 기수별 참여자 비율 원형 차트(반칸) */}
           <div className="dashboard-grid">
-            <section className="panel dash-card">
-              <div className="panel-head dash-card-head">
-                <div>
-                  <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
-                  <p>누적 참여 인원, 남은 활동 수 및 목표 대비 진행률</p>
-                </div>
-                <button className="text-button" onClick={() => onNavigate('schedules')}>
-                  일정 등록 →
-                </button>
-              </div>
-
-              <div className="followup-summary-stack">
-                <div className="followup-metrics-grid-3">
-                  <div className="metric-box tone-current">
-                    <span className="metric-label">현재까지 참여인원</span>
-                    <div className="metric-value">
-                      {elapsedFollowupHeadcount}
-                      <small>명</small>
-                    </div>
-                    <p className="metric-note">
-                      현재 시각 이전 일정 {elapsedFollowupCount}건 합산
-                    </p>
-                  </div>
-
-                  <div className="metric-box tone-remaining-people">
-                    <span className="metric-label">남은 참여인원</span>
-                    <div className="metric-value">
-                      {remainingFollowupHeadcount}
-                      <small>명</small>
-                    </div>
-                    <p className="metric-note">
-                      예정 일정 {remainingFollowupSchedules.length}건 기준
-                    </p>
-                  </div>
-
-                  <div className="metric-box tone-remaining-tasks">
-                    <span className="metric-label">남은 활동수</span>
-                    <div className="metric-value">
-                      {remainingFollowupCount}
-                      <small>건</small>
-                    </div>
-                    <p className="metric-note">
-                      목표 {targetFollowups}건 중 {elapsedFollowupCount}건 경과
-                    </p>
-                  </div>
-                </div>
-
-                <div className="followup-progress-box">
-                  <div className="followup-progress-head">
-                    <span>목표 대비 진행률 (현재 기준)</span>
-                    <b>{progressPercent}%</b>
-                  </div>
-                  <div className="followup-progress-track">
-                    <div
-                      className="followup-progress-fill"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                  <div className="followup-progress-foot">
-                    <span>현재까지 진행 {elapsedFollowupCount}건</span>
-                    <span>목표 {targetFollowups}건</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
@@ -3617,8 +3640,81 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                 </div>
               </div>
             </section>
+
+            <section className="panel dash-card">
+              <div className="panel-head dash-card-head">
+                <div>
+                  <h2>기수별 참여자 비율</h2>
+                  <p>전체 등록 참여자 {cohortChartData.total}명 기준 기수 분포</p>
+                </div>
+                <button type="button" className="text-button" onClick={() => onNavigate('participants')}>
+                  참여자 관리 →
+                </button>
+              </div>
+
+              {cohortChartData.total > 0 ? (
+                <div className="cohort-pie-wrap">
+                  <div className="cohort-pie-chart-box">
+                    <svg viewBox="0 0 140 140" className="cohort-pie-svg" aria-label="기수별 참여자 비율 원형 그래프">
+                      <circle
+                        cx="70"
+                        cy="70"
+                        r="54"
+                        fill="none"
+                        stroke="#e2e8f0"
+                        strokeWidth="18"
+                      />
+                      {cohortChartData.slices.map((slice) => (
+                        <circle
+                          key={slice.cohort}
+                          cx="70"
+                          cy="70"
+                          r="54"
+                          fill="none"
+                          stroke={slice.strokeColor}
+                          strokeWidth="18"
+                          strokeDasharray={slice.dashArray}
+                          strokeDashoffset={slice.dashOffset}
+                          transform="rotate(-90 70 70)"
+                        />
+                      ))}
+                    </svg>
+                    <div className="cohort-pie-center">
+                      <b>{cohortChartData.total}명</b>
+                      <span>전체</span>
+                    </div>
+                  </div>
+
+                  <div className="cohort-pie-legend">
+                    {cohortChartData.slices.map((slice) => (
+                      <div key={slice.cohort} className="cohort-pie-legend-row">
+                        <span
+                          className="cohort-pie-dot"
+                          style={{ backgroundColor: slice.strokeColor }}
+                        />
+                        <span
+                          className="type-color-badge"
+                          style={{
+                            backgroundColor: slice.badgeBg,
+                            color: slice.badgeText,
+                            borderColor: slice.strokeColor
+                          }}
+                        >
+                          {slice.cohort}
+                        </span>
+                        <span className="cohort-pie-stat">
+                          <b>{slice.count}명</b> ({slice.pct}%)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <Empty text="등록된 참여자 데이터가 없습니다." />
+              )}
+            </section>
           </div>
-        </>
+        </div>
       )}
     </>
   );
