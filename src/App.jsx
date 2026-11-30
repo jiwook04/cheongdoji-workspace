@@ -3193,7 +3193,7 @@ function App() {
   );
 }
 
-function DashboardEditForm({ dashConfig, onSave, notice }) {function DashboardEditForm({ dashConfig, onSave, notice }) {
+function DashboardEditForm({ dashConfig, onSave, notice }) {
   const [draft, setDraft] = useState(() => normalizeDashboardConfig(dashConfig));
   const [activeCardTab, setActiveCardTab] = useState('notices');
   const [newCohortName, setNewCohortName] = useState('');
