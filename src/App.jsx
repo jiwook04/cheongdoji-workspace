@@ -55,7 +55,9 @@ const MANAGER_ROLES = ['선임 매니저', '매니저'];
 
 const DEFAULT_COHORT_OPTIONS = ['1기', '2기', '3기', '4기'];
 
+const LINKAGE_PROGRAM_NONE = '없음';
 const LINKAGE_PROGRAM_PRESETS = [
+  '없음',
   '국민취업지원제도',
   '미래내일 일경험',
   '직업훈련',
@@ -64,23 +66,25 @@ const LINKAGE_PROGRAM_PRESETS = [
 
 const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
 
+// 기수별 색깔이 확실히 구분되면서도 너무 튀지 않는 차분한 뮤트 톤 팔레트
 const COHORT_EXACT_PALETTE = {
-  '1기': { bg: '#dbeafe', text: '#1e40af', border: '#60a5fa' },
-  '2기': { bg: '#ccfbf1', text: '#115e59', border: '#2dd4bf' },
-  '3기': { bg: '#fef3c7', text: '#92400e', border: '#f59e0b' },
-  '4기': { bg: '#ede9fe', text: '#5b21b6', border: '#a78bfa' },
-  '5기': { bg: '#fce7f3', text: '#9d174d', border: '#f472b6' },
-  '6기': { bg: '#e0e7ff', text: '#3730a3', border: '#818cf8' },
-  '7기': { bg: '#dcfce7', text: '#166534', border: '#4ade80' }
+  '1기': { bg: '#e0f2fe', text: '#0369a1', border: '#38bdf8' }, // 스카이 블루
+  '2기': { bg: '#d1fae5', text: '#047857', border: '#34d399' }, // 세이지 에메랄드
+  '3기': { bg: '#fef3c7', text: '#b45309', border: '#fbbf24' }, // 소프트 앰버
+  '4기': { bg: '#f3e8ff', text: '#7e22ce', border: '#c084fc' }, // 소프트 라벤더
+  '5기': { bg: '#ffe4e6', text: '#be123c', border: '#fb7185' }, // 더스티 로즈
+  '6기': { bg: '#e6f4f1', text: '#0f766e', border: '#2dd4bf' }, // 딥 틸 민트
+  '7기': { bg: '#f1f5f9', text: '#334155', border: '#94a3b8' }  // 쿨 슬레이트 그레이
 };
 
 const COHORT_PALETTE = Object.values(COHORT_EXACT_PALETTE);
 
 const PROGRAM_PALETTE = {
-  '국민취업지원제도': { bg: '#dbeafe', text: '#1d4ed8', border: '#60a5fa' },
+  '없음': { bg: '#f1f5f9', text: '#64748b', border: '#cbd5e1' },
+  '국민취업지원제도': { bg: '#e0f2fe', text: '#0369a1', border: '#38bdf8' },
   '미래내일 일경험': { bg: '#d1fae5', text: '#047857', border: '#34d399' },
   '직업훈련': { bg: '#fef3c7', text: '#b45309', border: '#fbbf24' },
-  '구직자 도약 패키지': { bg: '#ede9fe', text: '#6d28d9', border: '#a78bfa' }
+  '구직자 도약 패키지': { bg: '#f3e8ff', text: '#7e22ce', border: '#c084fc' }
 };
 
 const TYPE_ORDER_SHORT_FIRST = { '단기': 1, '중기': 2, '장기': 3 };
@@ -105,7 +109,7 @@ const getCohortStyle = (cohort) => {
 const getProgramStyle = (program) => {
   const key = String(program || '').trim();
   if (PROGRAM_PALETTE[key]) return PROGRAM_PALETTE[key];
-  if (!key) return { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' };
+  if (!key) return { bg: '#f1f5f9', text: '#64748b', border: '#cbd5e1' };
   let hash = 0;
   for (let i = 0; i < key.length; i += 1) {
     hash = (hash * 37 + key.charCodeAt(i)) >>> 0;
@@ -268,16 +272,16 @@ const PARTICIPANT_STATUS_OPTIONS = ['참여중', '수료', '중도탈락', '대�
 const PARTICIPANT_YEAR_OPTIONS = ['2026', '2027', '2028'];
 
 const PARTICIPANT_TYPE_PALETTE = {
-  '단기': { bg: '#dbeafe', text: '#1e40af', border: '#60a5fa' },
-  '중기': { bg: '#fef3c7', text: '#92400e', border: '#f59e0b' },
-  '장기': { bg: '#ede9fe', text: '#5b21b6', border: '#a78bfa' }
+  '단기': { bg: '#e0f2fe', text: '#0369a1', border: '#38bdf8' },
+  '중기': { bg: '#fef3c7', text: '#b45309', border: '#fbbf24' },
+  '장기': { bg: '#f3e8ff', text: '#7e22ce', border: '#c084fc' }
 };
 
 const PARTICIPANT_STATUS_PALETTE = {
-  '참여중': { bg: '#dcfce7', text: '#166534', border: '#4ade80' },
-  '수료': { bg: '#e0f2fe', text: '#075985', border: '#38bdf8' },
-  '중도탈락': { bg: '#fee2e2', text: '#991b1b', border: '#f87171' },
-  '대기': { bg: '#f1f5f9', text: '#334155', border: '#94a3b8' }
+  '참여중': { bg: '#d1fae5', text: '#047857', border: '#34d399' },
+  '수료': { bg: '#e0f2fe', text: '#0369a1', border: '#38bdf8' },
+  '중도탈락': { bg: '#ffe4e6', text: '#be123c', border: '#fb7185' },
+  '대기': { bg: '#f1f5f9', text: '#475569', border: '#94a3b8' }
 };
 
 const getParticipantTypeStyle = (typeVal) =>
@@ -538,10 +542,13 @@ const parseLinkageMeta = (record) => {
   const program_type = PARTICIPANT_TYPE_OPTIONS.includes(meta.program_type)
     ? meta.program_type
     : '단기';
-  const program =
+  const rawProgram =
     record?.category && record.category !== '기타'
       ? record.category
-      : meta.program || record?.category || '국민취업지원제도';
+      : meta.program !== undefined
+      ? meta.program
+      : record?.category || LINKAGE_PROGRAM_NONE;
+  const program = String(rawProgram || '').trim() || LINKAGE_PROGRAM_NONE;
   const docStatus = LINKAGE_DOC_STATUSES.includes(meta.doc_status)
     ? meta.doc_status
     : '서류 제출전';
@@ -615,7 +622,7 @@ const emptyForms = {
     participant_name: '',
     cohort: '1기',
     program_type: '단기',
-    program: '국민취업지원제도',
+    program: LINKAGE_PROGRAM_NONE,
     customProgram: '',
     doc_status: '서류 제출전',
     completed: false,
@@ -998,15 +1005,25 @@ function App() {
     return '참여자 정보 없음';
   };
 
+  // 사후연계 DB에서 입력된 [사후연계 프로그램] 값을 가져와 사후관리와 연동
   const getLinkedProgramForParticipant = (participantName, fallbackProg = '') => {
-    if (fallbackProg) return fallbackProg;
-    const cleanName = String(participantName || '').trim();
-    if (!cleanName) return '';
-    const match = (rows.consultations || []).find((c) => {
-      const m = parseLinkageMeta(c);
-      return String(m.participant_name || '').trim() === cleanName;
-    });
-    return match ? parseLinkageMeta(match).program : '';
+    const cleanName = String(participantName || '').trim().toLowerCase();
+    if (cleanName) {
+      const match = (rows.consultations || []).find((c) => {
+        const m = parseLinkageMeta(c);
+        const cName = String(m.participant_name || resolveParticipantName(c) || '')
+          .trim()
+          .toLowerCase();
+        return cName === cleanName;
+      });
+      if (match) {
+        return parseLinkageMeta(match).program || LINKAGE_PROGRAM_NONE;
+      }
+    }
+    if (fallbackProg && String(fallbackProg).trim()) {
+      return String(fallbackProg).trim();
+    }
+    return LINKAGE_PROGRAM_NONE;
   };
 
   const applyParticipantAutoFill = (rawName, baseForm) => {
@@ -1054,7 +1071,7 @@ function App() {
         ...emptyForms.consultations,
         cohort: '1기',
         program_type: '단기',
-        program: LINKAGE_PROGRAM_PRESETS[0],
+        program: LINKAGE_PROGRAM_NONE,
         customProgram: '',
         doc_status: '서류 제출전',
         completed: false,
@@ -1150,13 +1167,14 @@ function App() {
     } else if (targetTable === 'followups') {
       const fu = parseFollowupDates(r);
       const pName = fu.participant_name || resolveParticipantName(r);
+      const syncedProg = getLinkedProgramForParticipant(pName, fu.program);
       setForm({
         ...emptyForms.followups,
         ...r,
         participant_name: pName,
         cohort: getParticipantCohortForName(pName, fu.cohort || '1기'),
         program_type: getParticipantTypeForName(pName, fu.program_type),
-        program: fu.program || '',
+        program: syncedProg,
         round1_date: fu.round1_date,
         round2_date: fu.round2_date,
         round3_date: fu.round3_date,
@@ -1182,8 +1200,8 @@ function App() {
   const buildLinkagePayload = (srcForm, actorName, ownerId = currentUserId) => {
     const chosenProgram =
       srcForm.program === '직접 입력'
-        ? String(srcForm.customProgram || '').trim() || '기타'
-        : srcForm.program || LINKAGE_PROGRAM_PRESETS[0];
+        ? String(srcForm.customProgram || '').trim() || LINKAGE_PROGRAM_NONE
+        : String(srcForm.program || LINKAGE_PROGRAM_NONE).trim() || LINKAGE_PROGRAM_NONE;
 
     const docStatus = LINKAGE_DOC_STATUSES.includes(srcForm.doc_status)
       ? srcForm.doc_status
@@ -1238,7 +1256,7 @@ function App() {
       : PARTICIPANT_TYPE_OPTIONS.includes(srcForm.program_type)
       ? srcForm.program_type
       : '단기';
-    const program = String(srcForm.program || '').trim();
+    const program = getLinkedProgramForParticipant(participantName, srcForm.program);
     const round1_date = normalizeDateInput(srcForm.round1_date || '');
     const round2_date = normalizeDateInput(srcForm.round2_date || '');
     const round3_date = normalizeDateInput(srcForm.round3_date || '');
@@ -1303,7 +1321,7 @@ function App() {
         let endIsoLocal = `${endDate}T${endTime}`;
         if (endIsoLocal < startIsoLocal) {
           endTime = addHalfHour(startTime);
-          endIsoLocal = `${startDate}T${endTime}`;
+          endIsoLocal = `${endDate}T${endTime}`;
         }
 
         payload.start_at = startIsoLocal;
@@ -1379,7 +1397,11 @@ function App() {
   const updateFollowupRoundInline = async (row, patchMeta) => {
     if (!supabase || !row?.id) return;
     const currentMeta = parseFollowupDates(row);
-    const nextMeta = { ...currentMeta, ...patchMeta };
+    const syncedProgram = getLinkedProgramForParticipant(
+      currentMeta.participant_name || resolveParticipantName(row),
+      currentMeta.program
+    );
+    const nextMeta = { ...currentMeta, program: syncedProgram, ...patchMeta };
     const latestDate =
       nextMeta.round3_date || nextMeta.round2_date || nextMeta.round1_date || row.activity_date || today;
     const updatedPayload = {
@@ -1435,6 +1457,7 @@ function App() {
     setSelectedIds(allChecked ? [] : ids);
   };
 
+  // [사후연계] DB 일괄 연동 시 [사후연계 프로그램]은 [없음]으로 추가
   const handleBulkSyncLinkageFromParticipants = async () => {
     if (!supabase || !currentUserId) {
       setError('로그인 정보가 확인되지 않아 일괄 연동을 진행할 수 없습니다.');
@@ -1468,7 +1491,7 @@ function App() {
             participant_name: p.name,
             cohort: p.cohort || '1기',
             program_type: pMeta.program_type || '단기',
-            program: LINKAGE_PROGRAM_PRESETS[0],
+            program: LINKAGE_PROGRAM_NONE,
             doc_status: '서류 제출전',
             completed: false,
             note: ''
@@ -1492,6 +1515,7 @@ function App() {
     await load(currentUserId);
   };
 
+  // [사후관리] DB 일괄 연동 시 [사후연계]에 입력된 [사후연계 프로그램]까지 한번에 연동
   const handleBulkSyncFollowupFromParticipants = async () => {
     if (!supabase || !currentUserId) {
       setError('로그인 정보가 확인되지 않아 일괄 연동을 진행할 수 없습니다.');
@@ -1503,49 +1527,107 @@ function App() {
       return;
     }
 
-    const existingNames = new Set(
-      (rows.followups || []).map((f) =>
-        String(parseFollowupDates(f).participant_name || resolveParticipantName(f) || '')
-          .trim()
-          .toLowerCase()
-      )
-    );
+    const linkageProgramByName = new Map();
+    (rows.consultations || []).forEach((c) => {
+      const m = parseLinkageMeta(c);
+      const cleanName = String(m.participant_name || resolveParticipantName(c) || '')
+        .trim()
+        .toLowerCase();
+      if (cleanName) {
+        linkageProgramByName.set(cleanName, m.program || LINKAGE_PROGRAM_NONE);
+      }
+    });
+
+    const existingFollowupByName = new Map();
+    (rows.followups || []).forEach((f) => {
+      const fu = parseFollowupDates(f);
+      const cleanName = String(fu.participant_name || resolveParticipantName(f) || '')
+        .trim()
+        .toLowerCase();
+      if (cleanName) {
+        existingFollowupByName.set(cleanName, { row: f, meta: fu });
+      }
+    });
 
     const actorName = session?.user?.user_metadata?.full_name || '담당자';
-    const toInsert = participantsList
-      .filter((p) => {
-        const cleanName = String(p.name || '').trim().toLowerCase();
-        return cleanName && !existingNames.has(cleanName);
-      })
-      .map((p) => {
-        const pMeta = parseParticipantMeta(p);
-        return buildFollowupPayload(
-          {
-            participant_id: p.id,
-            participant_name: p.name,
-            cohort: p.cohort || '1기',
-            program_type: pMeta.program_type || '단기',
-            program: '',
-            round1_date: '',
-            round2_date: '',
-            round3_date: '',
-            note: ''
-          },
-          actorName,
-          currentUserId
+    const toInsert = [];
+    const toUpdate = [];
+
+    participantsList.forEach((p) => {
+      const cleanName = String(p.name || '').trim().toLowerCase();
+      if (!cleanName) return;
+      const pMeta = parseParticipantMeta(p);
+      const syncedProg = linkageProgramByName.get(cleanName) || LINKAGE_PROGRAM_NONE;
+
+      const existing = existingFollowupByName.get(cleanName);
+      if (existing) {
+        if ((existing.meta.program || LINKAGE_PROGRAM_NONE) !== syncedProg) {
+          toUpdate.push({
+            id: existing.row.id,
+            payload: buildFollowupPayload(
+              {
+                ...existing.row,
+                participant_id: p.id,
+                participant_name: p.name,
+                cohort: p.cohort || existing.meta.cohort || '1기',
+                program_type: pMeta.program_type || existing.meta.program_type || '단기',
+                program: syncedProg,
+                round1_date: existing.meta.round1_date,
+                round2_date: existing.meta.round2_date,
+                round3_date: existing.meta.round3_date,
+                note: existing.meta.note
+              },
+              actorName,
+              currentUserId
+            )
+          });
+        }
+      } else {
+        toInsert.push(
+          buildFollowupPayload(
+            {
+              participant_id: p.id,
+              participant_name: p.name,
+              cohort: p.cohort || '1기',
+              program_type: pMeta.program_type || '단기',
+              program: syncedProg,
+              round1_date: '',
+              round2_date: '',
+              round3_date: '',
+              note: ''
+            },
+            actorName,
+            currentUserId
+          )
         );
-      });
+      }
+    });
 
-    if (!toInsert.length) {
-      setError('새로 등록할 참여자가 없습니다. (이미 모두 사후관리에 등록되어 있습니다.)');
+    if (!toInsert.length && !toUpdate.length) {
+      setError('새로 연동할 사후관리 데이터가 없습니다.');
       return;
     }
 
-    const { error: insErr } = await supabase.from('followups').insert(toInsert);
-    if (insErr) {
-      setError(insErr.message);
-      return;
+    if (toInsert.length) {
+      const { error: insErr } = await supabase.from('followups').insert(toInsert);
+      if (insErr) {
+        setError(insErr.message);
+        return;
+      }
     }
+
+    for (const item of toUpdate) {
+      const { error: upErr } = await supabase
+        .from('followups')
+        .update(item.payload)
+        .eq('id', item.id)
+        .eq('user_id', currentUserId);
+      if (upErr) {
+        setError(upErr.message);
+        return;
+      }
+    }
+
     setError('');
     await load(currentUserId);
   };
@@ -1576,6 +1658,7 @@ function App() {
     setForm({ ...form, managers: next });
   };
 
+  // 열 일괄 정렬 핸들러: 선택된 조건이 1개라도 있으면 즉시 정렬 적용, 모두 'none'이면 해제
   const handleParticipantSort = (key) => {
     setParticipantBatchSortActive(false);
     setParticipantSort((prev) => {
@@ -1610,8 +1693,16 @@ function App() {
   };
 
   const applyLinkageBatchSort = (nextRules) => {
-    setLinkageBatchSort(nextRules);
-    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    const normalized = {
+      name: nextRules?.name || 'none',
+      cohort: nextRules?.cohort || 'none',
+      program_type: nextRules?.program_type || 'none',
+      program: nextRules?.program || 'none',
+      doc_status: nextRules?.doc_status || 'none',
+      completed: nextRules?.completed || 'none'
+    };
+    setLinkageBatchSort(normalized);
+    const hasAny = Object.values(normalized).some((v) => v && v !== 'none');
     setLinkageBatchSortActive(hasAny);
   };
 
@@ -1626,8 +1717,17 @@ function App() {
   };
 
   const applyFollowupBatchSort = (nextRules) => {
-    setFollowupBatchSort(nextRules);
-    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    const normalized = {
+      name: nextRules?.name || 'none',
+      cohort: nextRules?.cohort || 'none',
+      program_type: nextRules?.program_type || 'none',
+      program: nextRules?.program || 'none',
+      round1: nextRules?.round1 || 'none',
+      round2: nextRules?.round2 || 'none',
+      round3: nextRules?.round3 || 'none'
+    };
+    setFollowupBatchSort(normalized);
+    const hasAny = Object.values(normalized).some((v) => v && v !== 'none');
     setFollowupBatchSortActive(hasAny);
   };
 
@@ -1642,8 +1742,12 @@ function App() {
   };
 
   const applyManagerBatchSort = (nextRules) => {
-    setManagerBatchSort(nextRules);
-    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    const normalized = {
+      name: nextRules?.name || 'none',
+      role: nextRules?.role || 'none'
+    };
+    setManagerBatchSort(normalized);
+    const hasAny = Object.values(normalized).some((v) => v && v !== 'none');
     setManagerBatchSortActive(hasAny);
   };
 
@@ -2143,10 +2247,10 @@ function App() {
                       : page === 'attendance'
                       ? '참여자별 출결 내역을 기록하고 확인합니다.'
                       : page === 'consultations'
-                      ? '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 프로그램, 서류 제출상태 및 완료 여부를 관리합니다.'
+                      ? '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 사후연계 프로그램, 서류 제출상태 및 완료 여부를 관리합니다.'
                       : page === 'managers'
                       ? '선임 매니저와 매니저 명단을 등록하고 열 기준으로 정렬합니다.'
-                      : '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 1차·2차·3차 사후관리 일자를 관리합니다.'}
+                      : '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 사후연계 프로그램 연동 및 1차·2차·3차 사후관리 일자를 관리합니다.'}
                   </p>
                 </div>
 
@@ -2185,20 +2289,6 @@ function App() {
                           ...prev,
                           [page]: nextOpen
                         }));
-                        if (nextOpen && page === 'participants' && !participantBatchSortActive) {
-                          const allNone = Object.values(participantBatchSort).every((v) => !v || v === 'none');
-                          if (allNone) {
-                            const defaultBatch = {
-                              name: 'asc',
-                              cohort: 'asc',
-                              program_type: 'none',
-                              status: 'none',
-                              year: 'none'
-                            };
-                            setParticipantBatchSort(defaultBatch);
-                            setParticipantBatchSortActive(true);
-                          }
-                        }
                       }}
                     >
                       <ArrowUpDown size={16} /> 열 일괄 정렬
@@ -2261,8 +2351,7 @@ function App() {
                     <select
                       value={participantBatchSort.name}
                       onChange={(e) => {
-                        const next = { ...participantBatchSort, name: e.target.value };
-                        applyParticipantBatchSort(next);
+                        applyParticipantBatchSort({ ...participantBatchSort, name: e.target.value });
                       }}
                       style={{ fontSize: '14px', padding: '4px 8px' }}
                     >
@@ -2277,8 +2366,7 @@ function App() {
                     <select
                       value={participantBatchSort.cohort}
                       onChange={(e) => {
-                        const next = { ...participantBatchSort, cohort: e.target.value };
-                        applyParticipantBatchSort(next);
+                        applyParticipantBatchSort({ ...participantBatchSort, cohort: e.target.value });
                       }}
                       style={{ fontSize: '14px', padding: '4px 8px' }}
                     >
@@ -2293,8 +2381,7 @@ function App() {
                     <select
                       value={participantBatchSort.program_type}
                       onChange={(e) => {
-                        const next = { ...participantBatchSort, program_type: e.target.value };
-                        applyParticipantBatchSort(next);
+                        applyParticipantBatchSort({ ...participantBatchSort, program_type: e.target.value });
                       }}
                       style={{ fontSize: '14px', padding: '4px 8px' }}
                     >
@@ -2309,8 +2396,7 @@ function App() {
                     <select
                       value={participantBatchSort.status}
                       onChange={(e) => {
-                        const next = { ...participantBatchSort, status: e.target.value };
-                        applyParticipantBatchSort(next);
+                        applyParticipantBatchSort({ ...participantBatchSort, status: e.target.value });
                       }}
                       style={{ fontSize: '14px', padding: '4px 8px' }}
                     >
@@ -2325,8 +2411,7 @@ function App() {
                     <select
                       value={participantBatchSort.year}
                       onChange={(e) => {
-                        const next = { ...participantBatchSort, year: e.target.value };
-                        applyParticipantBatchSort(next);
+                        applyParticipantBatchSort({ ...participantBatchSort, year: e.target.value });
                       }}
                       style={{ fontSize: '14px', padding: '4px 8px' }}
                     >
@@ -2808,7 +2893,7 @@ function App() {
                   <label className="wide">
                     사후연계 프로그램
                     <select
-                      value={form.program || LINKAGE_PROGRAM_PRESETS[0]}
+                      value={form.program || LINKAGE_PROGRAM_NONE}
                       onChange={(e) => setForm({ ...form, program: e.target.value })}
                     >
                       {LINKAGE_PROGRAM_PRESETS.map((prog) => (
@@ -2869,7 +2954,11 @@ function App() {
                       onFocus={() => setShowNameSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowNameSuggestions(false), 160)}
                       onChange={(e) => {
-                        setForm(applyParticipantAutoFill(e.target.value, form));
+                        const nextForm = applyParticipantAutoFill(e.target.value, form);
+                        setForm({
+                          ...nextForm,
+                          program: getLinkedProgramForParticipant(nextForm.participant_name, nextForm.program)
+                        });
                         setShowNameSuggestions(true);
                       }}
                     />
@@ -2888,7 +2977,8 @@ function App() {
                                   participant_name: p.name,
                                   participant_id: p.id,
                                   cohort: p.cohort || form.cohort || '1기',
-                                  program_type: pMeta.program_type || '단기'
+                                  program_type: pMeta.program_type || '단기',
+                                  program: getLinkedProgramForParticipant(p.name, form.program)
                                 });
                                 setShowNameSuggestions(false);
                               }}
@@ -2933,18 +3023,13 @@ function App() {
                   </label>
 
                   <label className="wide">
-                    사후연계 프로그램 (구분용)
-                    <select
-                      value={form.program || ''}
-                      onChange={(e) => setForm({ ...form, program: e.target.value })}
-                    >
-                      <option value="">선택 안 함 (사후연계 등록 내역 자동 연동)</option>
-                      {LINKAGE_PROGRAM_PRESETS.map((prog) => (
-                        <option key={prog} value={prog}>
-                          {prog}
-                        </option>
-                      ))}
-                    </select>
+                    사후연계 프로그램 (사후연계 DB 자동 연동)
+                    <input
+                      type="text"
+                      readOnly
+                      value={getLinkedProgramForParticipant(form.participant_name, form.program)}
+                      style={{ backgroundColor: '#f8fafc', color: '#334155' }}
+                    />
                   </label>
 
                   <label>
@@ -4057,7 +4142,6 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
     return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
   }, [rows.participants]);
 
-  // 기수별 참여자 비율 원형 그래프 데이터 (연도별 필터 지원)
   const cohortChartData = useMemo(() => {
     const participantsList = (rows.participants || []).filter((p) => {
       if (selectedChartYear === 'all') return true;
@@ -4154,7 +4238,6 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
         />
       ) : (
         <div className="dashboard-rows-stack">
-          {/* 첫 번째 줄: 공지사항 및 전달사항 */}
           <section className="panel dash-card">
             <div className="panel-head dash-card-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -4199,7 +4282,6 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             )}
           </section>
 
-          {/* 두 번째 줄: 오늘의 일정 & 이번주 주요 일정 */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
@@ -4342,7 +4424,6 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             </section>
           </div>
 
-          {/* 세 번째 줄: 사후관리 활동현황 (전체 한 줄) */}
           <section className="panel dash-card">
             <div className="panel-head dash-card-head">
               <div>
@@ -4409,7 +4490,6 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
             </div>
           </section>
 
-          {/* 네 번째 줄: 참여자 모집 일정(반칸) + 기수별 참여자 비율 원형 차트(반칸) */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
@@ -4598,8 +4678,8 @@ function CohortPill({ cohort }) {
 }
 
 function ProgramPill({ program }) {
-  if (!program) return <span className="muted">-</span>;
-  const st = getProgramStyle(program);
+  const label = program || LINKAGE_PROGRAM_NONE;
+  const st = getProgramStyle(label);
   return (
     <span
       className="type-color-badge"
@@ -4609,7 +4689,7 @@ function ProgramPill({ program }) {
         borderColor: st.border
       }}
     >
-      {program}
+      {label}
     </span>
   );
 }
@@ -4844,7 +4924,9 @@ function DataTable({
                 ? getParticipantType(displayName, fu.program_type)
                 : fu.program_type;
               const typeStyle = getParticipantTypeStyle(typeVal);
-              const progName = getLinkedProgram ? getLinkedProgram(displayName, fu.program) : fu.program;
+              const progName = getLinkedProgram
+                ? getLinkedProgram(displayName, fu.program)
+                : fu.program || LINKAGE_PROGRAM_NONE;
               const isChecked = (selectedIds || []).includes(r.id);
 
               return (
@@ -5114,13 +5196,13 @@ function DataTable({
                         r.role === '선임 매니저'
                           ? {
                               backgroundColor: '#fef3c7',
-                              color: '#92400e',
-                              border: '1px solid #f59e0b',
+                              color: '#b45309',
+                              border: '1px solid #fbbf24',
                               fontWeight: 700
                             }
                           : {
                               backgroundColor: '#e0f2fe',
-                              color: '#075985',
+                              color: '#0369a1',
                               border: '1px solid #38bdf8',
                               fontWeight: 600
                             }
@@ -5201,8 +5283,9 @@ function DataTable({
     </div>
   );
 }
+
 function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
-  const [viewMode, setViewMode] = useState('month'); // 'month' | 'week' | 'list'
+  const [viewMode, setViewMode] = useState('month');
   const [includeWeekends, setIncludeWeekends] = useState(false);
   const [weekAnchor, setWeekAnchor] = useState(() => {
     const [y, m, d] = today.split('-').map(Number);
