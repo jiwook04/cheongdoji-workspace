@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
-  LayoutDashboard,
+LayoutDashboard,
   CalendarDays,
   Users,
   ClipboardCheck,
@@ -18,6 +18,7 @@ import {
   Clock3,
   UserRound,
   UserCheck,
+  MapPin,
   Settings,
   AlertCircle,
   Megaphone,
