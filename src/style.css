@@ -2570,3 +2570,49 @@ tbody tr:hover {
 .cohort-pie-stat b {
   color: var(--text-primary);
 }
+
+.grid-lined-wrap {
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  overflow-x: auto;
+  background: #ffffff;
+}
+
+.grid-lined-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.grid-lined-table th,
+.grid-lined-table td {
+  border-right: 1px solid var(--border-color, #e2e8f0);
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  padding: 11px 14px;
+  vertical-align: middle;
+}
+
+.grid-lined-table th:last-child,
+.grid-lined-table td:last-child {
+  border-right: none;
+}
+
+.grid-lined-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.grid-lined-table tbody tr.selected-row td {
+  background: #fff1f2;
+}
+
+.year-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #f8fafc;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}

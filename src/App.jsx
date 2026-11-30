@@ -254,6 +254,100 @@ const pad2 = (n) => String(n).padStart(2, '0');
 const formatLocalDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const today = formatLocalDate(new Date());
 
+const PARTICIPANT_COHORT_OPTIONS = ['1기', '2기', '3기', '4기', '5기', '6기', '7기'];
+const PARTICIPANT_TYPE_OPTIONS = ['단기', '중기', '장기'];
+const PARTICIPANT_STATUS_OPTIONS = ['참여중', '수료', '중도탈락', '대기'];
+const PARTICIPANT_YEAR_OPTIONS = ['2026', '2027', '2028'];
+
+const PARTICIPANT_TYPE_PALETTE = {
+  '단기': { bg: '#e0f2fe', text: '#0369a1', border: '#7dd3fc' },
+  '중기': { bg: '#fef3c7', text: '#b45309', border: '#fcd34d' },
+  '장기': { bg: '#f3e8ff', text: '#6b21a8', border: '#d8b4fe' }
+};
+
+const PARTICIPANT_STATUS_PALETTE = {
+  '참여중': { bg: '#dcfce7', text: '#15803d', border: '#86efac' },
+  '수료': { bg: '#dbeafe', text: '#1d4ed8', border: '#93c5fd' },
+  '중도탈락': { bg: '#fee2e2', text: '#b91c1c', border: '#fca5a5' },
+  '대기': { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' }
+};
+
+const getParticipantTypeStyle = (typeVal) =>
+  PARTICIPANT_TYPE_PALETTE[String(typeVal || '').trim()] || {
+    bg: '#f1f5f9',
+    text: '#475569',
+    border: '#cbd5e1'
+  };
+
+const getParticipantStatusStyle = (statusVal) =>
+  PARTICIPANT_STATUS_PALETTE[String(statusVal || '').trim()] || {
+    bg: '#f1f5f9',
+    text: '#475569',
+    border: '#cbd5e1'
+  };
+
+const parseParticipantMeta = (record) => {
+  let parsed = {};
+  if (record?.memo && typeof record.memo === 'string') {
+    const trimmed = record.memo.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        parsed = { note: trimmed };
+      }
+    } else if (trimmed) {
+      parsed = { note: trimmed };
+    }
+  }
+
+  const createdYear = record?.created_at
+    ? String(new Date(record.created_at).getFullYear())
+    : today.slice(0, 4);
+
+  const rawYear = String(record?.year || parsed.year || createdYear || today.slice(0, 4)).trim();
+  const year = /^\d{4}$/.test(rawYear) ? rawYear : today.slice(0, 4);
+  const rawType = String(record?.program_type || parsed.program_type || parsed.type || '단기').trim();
+  const program_type = PARTICIPANT_TYPE_OPTIONS.includes(rawType) ? rawType : '단기';
+  const note =
+    parsed.note !== undefined
+      ? String(parsed.note)
+      : record?.memo && !String(record.memo).trim().startsWith('{')
+      ? String(record.memo)
+      : '';
+
+  return {
+    year,
+    program_type,
+    note
+  };
+};
+
+const buildParticipantPayload = (srcForm, existingRow = null) => {
+  const yearVal = /^\d{4}$/.test(String(srcForm.year || '').trim())
+    ? String(srcForm.year).trim()
+    : today.slice(0, 4);
+  const typeVal = PARTICIPANT_TYPE_OPTIONS.includes(srcForm.program_type)
+    ? srcForm.program_type
+    : '단기';
+  const noteVal = String(srcForm.memo ?? '').trim();
+
+  const memoJson = JSON.stringify({
+    year: yearVal,
+    program_type: typeVal,
+    note: noteVal
+  });
+
+  return {
+    name: String(srcForm.name || '').trim(),
+    phone: String(srcForm.phone || existingRow?.phone || '').trim(),
+    cohort: String(srcForm.cohort || '1기').trim(),
+    manager: String(srcForm.manager || existingRow?.manager || '').trim(),
+    status: String(srcForm.status || '참여중').trim(),
+    memo: memoJson
+  };
+};
+
 const normalizeDateInput = (val) => {
   if (!val) return '';
   if (val instanceof Date && !Number.isNaN(val.getTime())) {
@@ -534,7 +628,7 @@ const parseSpreadsheetText = (rawText) => {
 };
 
 const emptyForms = {
-  participants: { name: '', phone: '', cohort: '1기', manager: '', status: '참여중', memo: '' },
+  participants: { name: '', year: today.slice(0, 4), cohort: '1기', program_type: '단기', status: '참여중', memo: '' },
   schedules: {
     title: '',
     category: '프로그램',
@@ -685,13 +779,16 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [month, setMonth] = useState(new Date());
+  const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
+  const [participantSelectMode, setParticipantSelectMode] = useState(false);
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState([]);
   const [managerSort, setManagerSort] = useState({ key: 'name', direction: 'asc' });
   const [linkageSort, setLinkageSort] = useState({ key: 'name', direction: 'asc' });
   const [followupSort, setFollowupSort] = useState({ key: 'name', direction: 'asc' });
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
 
   const cohortOptions = useMemo(() => {
-    const set = new Set(DEFAULT_COHORT_OPTIONS);
+    const set = new Set(PARTICIPANT_COHORT_OPTIONS);
     (rows.participants || []).forEach((p) => {
       if (p.cohort) set.add(String(p.cohort).trim());
     });
@@ -911,6 +1008,15 @@ function App() {
         round3_date: '',
         note: ''
       });
+    } else if (targetTable === 'participants') {
+      setForm({
+        ...emptyForms.participants,
+        year: today.slice(0, 4),
+        cohort: '1기',
+        program_type: '단기',
+        status: '참여중',
+        memo: ''
+      });
     } else {
       setForm({ ...(emptyForms[targetTable] || {}) });
     }
@@ -987,6 +1093,17 @@ function App() {
         round2_date: fu.round2_date,
         round3_date: fu.round3_date,
         note: fu.note
+      });
+    } else if (targetTable === 'participants') {
+      const pMeta = parseParticipantMeta(r);
+      setForm({
+        ...emptyForms.participants,
+        ...r,
+        year: pMeta.year,
+        cohort: r.cohort || '1기',
+        program_type: pMeta.program_type,
+        status: r.status || '참여중',
+        memo: pMeta.note
       });
     } else {
       setForm({ ...r });
@@ -1129,6 +1246,9 @@ function App() {
       delete payload.startTime;
       delete payload.endDate;
       delete payload.endTime;
+    } else if (table === 'participants') {
+      const existingRow = editing ? (rows.participants || []).find((p) => p.id === editing) : null;
+      payload = buildParticipantPayload(form, existingRow);
     } else if (table === 'managers') {
       payload.role = MANAGER_ROLES.includes(payload.role) ? payload.role : '매니저';
       delete payload.phone;
@@ -1396,6 +1516,50 @@ function App() {
     setForm({ ...form, managers: next });
   };
 
+  const toggleParticipantSelectMode = () => {
+    setParticipantSelectMode((prev) => {
+      if (prev) setSelectedParticipantIds([]);
+      return !prev;
+    });
+  };
+
+  const toggleSelectParticipantId = (id) => {
+    setSelectedParticipantIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllParticipants = (list) => {
+    const ids = (list || []).map((item) => item.id).filter(Boolean);
+    const allChecked = ids.length > 0 && ids.every((id) => selectedParticipantIds.includes(id));
+    setSelectedParticipantIds(allChecked ? [] : ids);
+  };
+
+  const handleBulkDeleteParticipants = async () => {
+    if (!supabase || !selectedParticipantIds.length) return;
+    if (!confirm(`선택한 ${selectedParticipantIds.length}명의 참여자를 삭제할까요?`)) return;
+    const { error: delErr } = await supabase
+      .from('participants')
+      .delete()
+      .in('id', selectedParticipantIds);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
+    setSelectedParticipantIds([]);
+    setParticipantSelectMode(false);
+    await load(currentUserId);
+  };
+
+  const handleParticipantSort = (key) => {
+    setParticipantSort((prev) => {
+      if (prev.key === key) {
+        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { key, direction: 'asc' };
+    });
+  };
+
   const handleManagerSort = (key) => {
     setManagerSort((prev) => {
       if (prev.key === key) {
@@ -1478,15 +1642,40 @@ function App() {
             fu.participant_name || participantName(r.participant_id),
             fu.program
           );
+          const pMeta = parseParticipantMeta(r);
           return (
             JSON.stringify(r).toLowerCase().includes(query.toLowerCase()) ||
             participantName(r.participant_id).includes(query) ||
             meta.participant_name.includes(query) ||
             meta.program.includes(query) ||
             fu.participant_name.includes(query) ||
-            fuProg.includes(query)
+            fuProg.includes(query) ||
+            pMeta.year.includes(query) ||
+            pMeta.program_type.includes(query) ||
+            pMeta.note.includes(query)
           );
         });
+
+    if (page === 'participants') {
+      const { key, direction } = participantSort;
+      const factor = direction === 'asc' ? 1 : -1;
+      const getVal = (item) => {
+        const m = parseParticipantMeta(item);
+        if (key === 'name') return String(item?.name || '').trim();
+        if (key === 'year') return String(m.year || '').trim();
+        if (key === 'cohort') return String(item?.cohort || '').trim();
+        if (key === 'program_type') return String(m.program_type || '').trim();
+        if (key === 'status') return String(item?.status || '').trim();
+        return '';
+      };
+      return [...searched].sort(
+        (a, b) =>
+          String(getVal(a)).localeCompare(String(getVal(b)), 'ko', {
+            numeric: key === 'year',
+            sensitivity: 'base'
+          }) * factor
+      );
+    }
 
     if (page === 'managers') {
       const { key, direction } = managerSort;
@@ -1537,7 +1726,7 @@ function App() {
     }
 
     return searched;
-  }, [rows, page, query, managerSort, linkageSort, followupSort]);
+  }, [rows, page, query, participantSort, managerSort, linkageSort, followupSort]);
 
   if (!supabase) return <SetupScreen />;
   if (!authReady) return null;
@@ -1595,6 +1784,8 @@ function App() {
                 setSavedNotice('');
                 setManageModal(false);
                 setSelectedManageIds([]);
+                setParticipantSelectMode(false);
+                setSelectedParticipantIds([]);
                 setMobileNav(false);
               }}
             >
@@ -1690,7 +1881,7 @@ function App() {
                   <h1>{pageTitle}</h1>
                   <p className="muted">
                     {page === 'participants'
-                      ? '기수별 참여자 정보와 담당 현황을 관리합니다.'
+                      ? '연도·기수·유형별 참여자 정보와 참여 상태를 관리합니다.'
                       : page === 'attendance'
                       ? '참여자별 출결 내역을 기록하고 확인합니다.'
                       : page === 'consultations'
@@ -1720,6 +1911,24 @@ function App() {
                       ? '참여자 등록'
                       : '새로 등록'}
                   </button>
+                  {page === 'participants' && (
+                    <button
+                      type="button"
+                      className={participantSelectMode ? 'danger' : 'secondary'}
+                      onClick={toggleParticipantSelectMode}
+                    >
+                      <Trash2 size={16} /> {participantSelectMode ? '선택 취소' : '삭제'}
+                    </button>
+                  )}
+                  {page === 'participants' && participantSelectMode && selectedParticipantIds.length > 0 && (
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={handleBulkDeleteParticipants}
+                    >
+                      <Trash2 size={16} /> 선택 {selectedParticipantIds.length}명 삭제
+                    </button>
+                  )}
                   {supportsManageModal && (
                     <button
                       type="button"
@@ -1741,7 +1950,7 @@ function App() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="이름, 기수, 프로그램, 특이사항 검색"
+                    placeholder="이름, 연도, 기수, 유형, 상태 검색"
                   />
                 </div>
                 <span className="count">
@@ -1758,6 +1967,12 @@ function App() {
                 }
                 onEdit={openEdit}
                 onDelete={remove}
+                participantSort={participantSort}
+                onSortParticipant={handleParticipantSort}
+                participantSelectMode={participantSelectMode}
+                selectedParticipantIds={selectedParticipantIds}
+                onToggleSelectParticipant={toggleSelectParticipantId}
+                onToggleSelectAllParticipants={toggleSelectAllParticipants}
                 managerSort={managerSort}
                 onSortManager={handleManagerSort}
                 linkageSort={linkageSort}
@@ -2217,12 +2432,17 @@ function App() {
                         />
                       </label>
                       <label>
-                        연락처
-                        <input
-                          type="text"
-                          value={form.phone || ''}
-                          onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                        />
+                        연도
+                        <select
+                          value={form.year || today.slice(0, 4)}
+                          onChange={(e) => setForm({ ...form, year: e.target.value })}
+                        >
+                          {PARTICIPANT_YEAR_OPTIONS.map((yr) => (
+                            <option key={yr} value={yr}>
+                              {yr}년
+                            </option>
+                          ))}
+                        </select>
                       </label>
                       <label>
                         기수
@@ -2238,20 +2458,25 @@ function App() {
                         </select>
                       </label>
                       <label>
-                        담당자
-                        <input
-                          type="text"
-                          value={form.manager || ''}
-                          onChange={(e) => setForm({ ...form, manager: e.target.value })}
-                        />
+                        유형
+                        <select
+                          value={form.program_type || '단기'}
+                          onChange={(e) => setForm({ ...form, program_type: e.target.value })}
+                        >
+                          {PARTICIPANT_TYPE_OPTIONS.map((tp) => (
+                            <option key={tp} value={tp}>
+                              {tp}
+                            </option>
+                          ))}
+                        </select>
                       </label>
-                      <label>
+                      <label className="wide">
                         참여 상태
                         <select
                           value={form.status || '참여중'}
                           onChange={(e) => setForm({ ...form, status: e.target.value })}
                         >
-                          {['참여중', '수료', '중도탈락', '대기'].map((o) => (
+                          {PARTICIPANT_STATUS_OPTIONS.map((o) => (
                             <option key={o} value={o}>
                               {o}
                             </option>
@@ -3255,9 +3480,23 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   const activeRecruit = dashConfig.recruit_cohorts?.[selectedCohort] || { short: '', mid: '', long: '' };
   const hasBannerImage = Boolean(dashConfig.banner_image);
 
-  // 기수별 참여자 비율 원형 그래프 데이터
+  const [selectedChartYear, setSelectedChartYear] = useState('all');
+
+  const availableParticipantYears = useMemo(() => {
+    const yearSet = new Set(PARTICIPANT_YEAR_OPTIONS);
+    (rows.participants || []).forEach((p) => {
+      const m = parseParticipantMeta(p);
+      if (m.year) yearSet.add(m.year);
+    });
+    return Array.from(yearSet).sort((a, b) => Number(b) - Number(a));
+  }, [rows.participants]);
+
+  // 기수별 참여자 비율 원형 그래프 데이터 (연도별 필터 지원)
   const cohortChartData = useMemo(() => {
-    const participantsList = rows.participants || [];
+    const participantsList = (rows.participants || []).filter((p) => {
+      if (selectedChartYear === 'all') return true;
+      return parseParticipantMeta(p).year === selectedChartYear;
+    });
     const totalCount = participantsList.length;
     if (!totalCount) return { total: 0, slices: [] };
 
@@ -3297,7 +3536,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
     });
 
     return { total: totalCount, slices };
-  }, [rows.participants, cohortKeys]);
+  }, [rows.participants, cohortKeys, selectedChartYear]);
 
   return (
     <>
@@ -3645,11 +3884,29 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
               <div className="panel-head dash-card-head">
                 <div>
                   <h2>기수별 참여자 비율</h2>
-                  <p>전체 등록 참여자 {cohortChartData.total}명 기준 기수 분포</p>
+                  <p>
+                    {selectedChartYear === 'all' ? '전체 연도' : `${selectedChartYear}년`} 등록 참여자{' '}
+                    {cohortChartData.total}명 기준 기수 분포
+                  </p>
                 </div>
-                <button type="button" className="text-button" onClick={() => onNavigate('participants')}>
-                  참여자 관리 →
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    className="cohort-select"
+                    value={selectedChartYear}
+                    onChange={(e) => setSelectedChartYear(e.target.value)}
+                    aria-label="기수별 참여자 비율 연도 선택"
+                  >
+                    <option value="all">전체 연도</option>
+                    {availableParticipantYears.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}년
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="text-button" onClick={() => onNavigate('participants')}>
+                    참여자 관리 →
+                  </button>
+                </div>
               </div>
 
               {cohortChartData.total > 0 ? (
@@ -3798,6 +4055,12 @@ function DataTable({
   getLinkedProgram,
   onEdit,
   onDelete,
+  participantSort,
+  onSortParticipant,
+  participantSelectMode,
+  selectedParticipantIds,
+  onToggleSelectParticipant,
+  onToggleSelectAllParticipants,
   managerSort,
   onSortManager,
   linkageSort,
@@ -3979,103 +4242,116 @@ function DataTable({
     );
   }
 
-  if (page === 'followups') {
+  if (page === 'participants') {
     const cols = [
       ['name', '이름'],
+      ['year', '연도'],
       ['cohort', '기수'],
-      ['program', '사후연계 프로그램'],
-      ['round1', '사후관리 1차'],
-      ['round2', '사후관리 2차'],
-      ['round3', '사후관리 3차'],
-      ['note', '특이사항']
+      ['program_type', '유형'],
+      ['status', '상태']
     ];
 
     return (
       <div className="table-wrap grid-lined-wrap">
-        <table className="grid-lined-table followup-table">
+        <table className="grid-lined-table participant-lined-table">
           <thead>
             <tr>
-              {cols.map(([key, label]) => (
-                <th
-                  key={key}
-                  className={
-                    key === 'round1' || key === 'round2' || key === 'round3'
-                      ? 'followup-round-th'
-                      : ''
-                  }
-                >
+              {participantSelectMode && (
+                <th style={{ width: '44px', textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="전체 참여자 선택"
+                    checked={
+                      rows.length > 0 &&
+                      rows.every((r) => (selectedParticipantIds || []).includes(r.id))
+                    }
+                    onChange={() => onToggleSelectAllParticipants?.(rows)}
+                  />
+                </th>
+              )}
+              {cols.map(([colKey, colLabel]) => (
+                <th key={colKey}>
                   <SortableHeader
-                    label={label}
-                    active={followupSort?.key === key}
-                    direction={followupSort?.direction}
-                    onClick={() => onSortFollowup?.(key)}
+                    label={colLabel}
+                    active={participantSort?.key === colKey}
+                    direction={participantSort?.direction}
+                    onClick={() => onSortParticipant?.(colKey)}
                   />
                 </th>
               ))}
+              <th>관리</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
-              const fu = parseFollowupDates(r);
-              const displayName = fu.participant_name || participantName(r.participant_id);
-              const progName = getLinkedProgram ? getLinkedProgram(displayName, fu.program) : fu.program;
-              const progStyle = getProgramStyle(progName);
+              const meta = parseParticipantMeta(r);
+              const typeStyle = getParticipantTypeStyle(meta.program_type);
+              const statusStyle = getParticipantStatusStyle(r.status);
+              const isChecked = (selectedParticipantIds || []).includes(r.id);
+
               return (
-                <tr key={r.id}>
-                  <td><b>{displayName}</b></td>
+                <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
+                  {participantSelectMode && (
+                    <td style={{ textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${r.name} 선택`}
+                        checked={isChecked}
+                        onChange={() => onToggleSelectParticipant?.(r.id)}
+                      />
+                    </td>
+                  )}
                   <td>
-                    <CohortPill cohort={fu.cohort} />
-                  </td>
-                  <td style={{ backgroundColor: progStyle.bg }}>
-                    <ProgramPill program={progName} />
-                  </td>
-                  <td className="followup-round-td">
-                    <input
-                      type="date"
-                      className="inline-date-input followup-round-input"
-                      value={fu.round1_date || ''}
-                      onChange={(e) => onChangeFollowupRound?.(r, 'round1_date', e.target.value)}
-                    />
-                  </td>
-                  <td className="followup-round-td">
-                    <input
-                      type="date"
-                      className="inline-date-input followup-round-input"
-                      value={fu.round2_date || ''}
-                      onChange={(e) => onChangeFollowupRound?.(r, 'round2_date', e.target.value)}
-                    />
-                  </td>
-                  <td className="followup-round-td">
-                    <input
-                      type="date"
-                      className="inline-date-input followup-round-input"
-                      value={fu.round3_date || ''}
-                      onChange={(e) => onChangeFollowupRound?.(r, 'round3_date', e.target.value)}
-                    />
+                    <b>{r.name || '-'}</b>
                   </td>
                   <td>
-                    <span className="truncate">{fu.note || '-'}</span>
+                    <span className="year-badge">{meta.year}년</span>
+                  </td>
+                  <td>
+                    <CohortPill cohort={r.cohort} />
+                  </td>
+                  <td>
+                    <span
+                      className="type-color-badge"
+                      style={{
+                        backgroundColor: typeStyle.bg,
+                        color: typeStyle.text,
+                        borderColor: typeStyle.border
+                      }}
+                    >
+                      {meta.program_type}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      className="type-color-badge"
+                      style={{
+                        backgroundColor: statusStyle.bg,
+                        color: statusStyle.text,
+                        borderColor: statusStyle.border
+                      }}
+                    >
+                      {r.status || '참여중'}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="row-actions">
+                      <button type="button" onClick={() => onEdit(r)}>
+                        수정
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        {!rows.length && (
-          <Empty text="등록된 사후관리 참여자가 없습니다. 참여자 등록을 눌러 추가해 주세요." />
-        )}
+        {!rows.length && <Empty text="등록된 참여자가 없습니다. 새로 등록해 주세요." />}
       </div>
     );
   }
 
   const columns = {
-    participants: [
-      ['name', '이름'],
-      ['cohort', '기수'],
-      ['phone', '연락처'],
-      ['manager', '담당자'],
-      ['status', '상태']
-    ],
     attendance: [
       ['attend_date', '일자'],
       ['participant_id', '참여자'],
