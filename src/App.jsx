@@ -66,12 +66,24 @@ const LINKAGE_PROGRAM_PRESETS = [
 
 const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
 
+const COHORT_EXACT_PALETTE = {
+  '1기': { bg: '#eef2ff', text: '#3730a3', border: '#c7d2fe' },
+  '2기': { bg: '#ecfdf5', text: '#065f46', border: '#a7f3d0' },
+  '3기': { bg: '#fff7ed', text: '#9a3412', border: '#fed7aa' },
+  '4기': { bg: '#fdf2f8', text: '#9d174d', border: '#fbcfe8' },
+  '5기': { bg: '#f0f9ff', text: '#075985', border: '#bae6fd' },
+  '6기': { bg: '#fefce8', text: '#854d0e', border: '#fef08a' },
+  '7기': { bg: '#f5f3ff', text: '#5b21b6', border: '#ddd6fe' }
+};
+
 const COHORT_PALETTE = [
   { bg: '#eef2ff', text: '#3730a3', border: '#c7d2fe' },
   { bg: '#ecfdf5', text: '#065f46', border: '#a7f3d0' },
   { bg: '#fff7ed', text: '#9a3412', border: '#fed7aa' },
   { bg: '#fdf2f8', text: '#9d174d', border: '#fbcfe8' },
-  { bg: '#f0f9ff', text: '#075985', border: '#bae6fd' }
+  { bg: '#f0f9ff', text: '#075985', border: '#bae6fd' },
+  { bg: '#fefce8', text: '#854d0e', border: '#fef08a' },
+  { bg: '#f5f3ff', text: '#5b21b6', border: '#ddd6fe' }
 ];
 
 const PROGRAM_PALETTE = {
@@ -81,9 +93,18 @@ const PROGRAM_PALETTE = {
   '구직자 도약 패키지': { bg: '#ede9fe', text: '#5b21b6', border: '#c4b5fd' }
 };
 
+const TYPE_ORDER_SHORT_FIRST = { '단기': 1, '중기': 2, '장기': 3 };
+const TYPE_ORDER_LONG_FIRST = { '장기': 1, '중기': 2, '단기': 3 };
+
+const extractCohortNumber = (cohortStr) => {
+  const match = String(cohortStr || '').match(/(\d+)/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+};
+
 const getCohortStyle = (cohort) => {
   const str = String(cohort || '').trim();
   if (!str) return { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' };
+  if (COHORT_EXACT_PALETTE[str]) return COHORT_EXACT_PALETTE[str];
   let hash = 0;
   for (let i = 0; i < str.length; i += 1) {
     hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
@@ -780,6 +801,21 @@ function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [month, setMonth] = useState(new Date());
   const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
+  const [participantBatchSort, setParticipantBatchSort] = useState({
+    name: 'none',
+    cohort: 'none',
+    program_type: 'none',
+    status: 'none',
+    year: 'none'
+  });
+  const [participantBatchPriorityOrder, setParticipantBatchPriorityOrder] = useState([
+    'name',
+    'cohort',
+    'program_type',
+    'status',
+    'year'
+  ]);
+  const [participantBatchSortActive, setParticipantBatchSortActive] = useState(false);
   const [participantSelectMode, setParticipantSelectMode] = useState(false);
   const [selectedParticipantIds, setSelectedParticipantIds] = useState([]);
   const [managerSort, setManagerSort] = useState({ key: 'name', direction: 'asc' });
@@ -1552,12 +1588,33 @@ function App() {
   };
 
   const handleParticipantSort = (key) => {
+    setParticipantBatchSortActive(false);
     setParticipantSort((prev) => {
       if (prev.key === key) {
         return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
       }
       return { key, direction: 'asc' };
     });
+  };
+
+  const applyParticipantBatchSort = (nextRules, nextOrder = null) => {
+    const targetRules = nextRules || participantBatchSort;
+    const targetOrder = nextOrder || participantBatchPriorityOrder;
+    setParticipantBatchSort(targetRules);
+    if (nextOrder) {
+      setParticipantBatchPriorityOrder(nextOrder);
+    }
+    const hasAny = Object.values(targetRules).some((v) => v && v !== 'none');
+    setParticipantBatchSortActive(hasAny);
+  };
+
+  const moveBatchPriorityColumn = (colKey, dir) => {
+    const idx = participantBatchPriorityOrder.indexOf(colKey);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= participantBatchPriorityOrder.length) return;
+    const nextOrder = [...participantBatchPriorityOrder];
+    [nextOrder[idx], nextOrder[targetIdx]] = [nextOrder[targetIdx], nextOrder[idx]];
+    applyParticipantBatchSort(participantBatchSort, nextOrder);
   };
 
   const handleManagerSort = (key) => {
@@ -1657,6 +1714,57 @@ function App() {
         });
 
     if (page === 'participants') {
+      if (participantBatchSortActive) {
+        const batchKeys = participantBatchPriorityOrder;
+        const compareByCol = (a, b, colKey, mode) => {
+          if (!mode || mode === 'none') return 0;
+          const mA = parseParticipantMeta(a);
+          const mB = parseParticipantMeta(b);
+          if (colKey === 'name') {
+            const cmp = String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'ko', {
+              sensitivity: 'base'
+            });
+            return mode === 'asc' ? cmp : -cmp;
+          }
+          if (colKey === 'year') {
+            const cmp = Number(mA.year || 0) - Number(mB.year || 0);
+            return mode === 'asc' ? cmp : -cmp;
+          }
+          if (colKey === 'cohort') {
+            const cA = String(a?.cohort || '').trim();
+            const cB = String(b?.cohort || '').trim();
+            const nA = extractCohortNumber(cA);
+            const nB = extractCohortNumber(cB);
+            const cmp = nA !== nB ? nA - nB : cA.localeCompare(cB, 'ko', { sensitivity: 'base' });
+            return mode === 'asc' ? cmp : -cmp;
+          }
+          if (colKey === 'program_type') {
+            const tA = String(mA.program_type || '').trim();
+            const tB = String(mB.program_type || '').trim();
+            const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+            const rA = mapObj[tA] ?? 99;
+            const rB = mapObj[tB] ?? 99;
+            if (rA !== rB) return rA - rB;
+            return tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
+          }
+          if (colKey === 'status') {
+            const sA = String(a?.status || '').trim();
+            const sB = String(b?.status || '').trim();
+            const cmp = sA.localeCompare(sB, 'ko', { sensitivity: 'base' });
+            return mode === 'asc' ? cmp : -cmp;
+          }
+          return 0;
+        };
+
+        return [...searched].sort((a, b) => {
+          for (const colKey of batchKeys) {
+            const diff = compareByCol(a, b, colKey, participantBatchSort[colKey]);
+            if (diff !== 0) return diff;
+          }
+          return 0;
+        });
+      }
+
       const { key, direction } = participantSort;
       const factor = direction === 'asc' ? 1 : -1;
       const getVal = (item) => {
@@ -1668,13 +1776,22 @@ function App() {
         if (key === 'status') return String(item?.status || '').trim();
         return '';
       };
-      return [...searched].sort(
-        (a, b) =>
+      return [...searched].sort((a, b) => {
+        if (key === 'cohort') {
+          const cA = String(a?.cohort || '').trim();
+          const cB = String(b?.cohort || '').trim();
+          const nA = extractCohortNumber(cA);
+          const nB = extractCohortNumber(cB);
+          const cmp = nA !== nB ? nA - nB : cA.localeCompare(cB, 'ko', { sensitivity: 'base' });
+          return cmp * factor;
+        }
+        return (
           String(getVal(a)).localeCompare(String(getVal(b)), 'ko', {
             numeric: key === 'year',
             sensitivity: 'base'
           }) * factor
-      );
+        );
+      });
     }
 
     if (page === 'managers') {
@@ -1726,7 +1843,7 @@ function App() {
     }
 
     return searched;
-  }, [rows, page, query, participantSort, managerSort, linkageSort, followupSort]);
+  }, [rows, page, query, participantSort, participantBatchSort, participantBatchPriorityOrder, participantBatchSortActive, managerSort, linkageSort, followupSort]);
 
   if (!supabase) return <SetupScreen />;
   if (!authReady) return null;
@@ -1953,10 +2070,219 @@ function App() {
                     placeholder="이름, 연도, 기수, 유형, 상태 검색"
                   />
                 </div>
-                <span className="count">
+                <span className="count" style={{ fontSize: '15px' }}>
                   총 <b>{filtered.length}</b>건
                 </span>
               </div>
+
+              {page === 'participants' && (
+                <div
+                  className="panel"
+                  style={{
+                    padding: '12px 16px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '10px'
+                  }}
+                >
+                  <b style={{ fontSize: '15px', marginRight: '2px' }}>열 일괄 정렬</b>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    이름
+                    <select
+                      value={participantBatchSort.name}
+                      onChange={(e) => {
+                        const next = { ...participantBatchSort, name: e.target.value };
+                        applyParticipantBatchSort(next);
+                      }}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    기수
+                    <select
+                      value={participantBatchSort.cohort}
+                      onChange={(e) => {
+                        const next = { ...participantBatchSort, cohort: e.target.value };
+                        applyParticipantBatchSort(next);
+                      }}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    유형
+                    <select
+                      value={participantBatchSort.program_type}
+                      onChange={(e) => {
+                        const next = { ...participantBatchSort, program_type: e.target.value };
+                        applyParticipantBatchSort(next);
+                      }}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="type_short_first">단기, 중기, 장기 순</option>
+                      <option value="type_long_first">장기, 중기, 단기 순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    상태
+                    <select
+                      value={participantBatchSort.status}
+                      onChange={(e) => {
+                        const next = { ...participantBatchSort, status: e.target.value };
+                        applyParticipantBatchSort(next);
+                      }}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    연도
+                    <select
+                      value={participantBatchSort.year}
+                      onChange={(e) => {
+                        const next = { ...participantBatchSort, year: e.target.value };
+                        applyParticipantBatchSort(next);
+                      }}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="desc">내림차순</option>
+                      <option value="asc">오름차순</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="primary"
+                    style={{ fontSize: '14px', padding: '5px 12px' }}
+                    onClick={() => applyParticipantBatchSort(participantBatchSort, participantBatchPriorityOrder)}
+                  >
+                    일괄 정렬 적용
+                  </button>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ fontSize: '14px', padding: '5px 10px' }}
+                    onClick={() => {
+                      const reset = {
+                        name: 'none',
+                        cohort: 'none',
+                        program_type: 'none',
+                        status: 'none',
+                        year: 'none'
+                      };
+                      const defaultOrder = ['name', 'cohort', 'program_type', 'status', 'year'];
+                      setParticipantBatchSort(reset);
+                      setParticipantBatchPriorityOrder(defaultOrder);
+                      setParticipantBatchSortActive(false);
+                    }}
+                  >
+                    초기화
+                  </button>
+
+                  {(() => {
+                    const colLabels = {
+                      name: '이름',
+                      cohort: '기수',
+                      program_type: '유형',
+                      status: '상태',
+                      year: '연도'
+                    };
+                    const modeLabels = {
+                      asc: '오름차순',
+                      desc: '내림차순',
+                      type_short_first: '단기·중기·장기',
+                      type_long_first: '장기·중기·단기'
+                    };
+                    const activeCols = participantBatchPriorityOrder.filter(
+                      (k) => participantBatchSort[k] && participantBatchSort[k] !== 'none'
+                    );
+                    if (!activeCols.length) return null;
+                    return (
+                      <div
+                        style={{
+                          width: '100%',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: '8px',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--border, #e2e8f0)'
+                        }}
+                      >
+                        <span style={{ fontSize: '13px', fontWeight: 600 }}>우선순위 지정:</span>
+                        {activeCols.map((colKey, idx) => (
+                          <span
+                            key={colKey}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '3px 8px',
+                              borderRadius: '999px',
+                              backgroundColor: '#f1f5f9',
+                              fontSize: '13px'
+                            }}
+                          >
+                            <b>{idx + 1}순위</b>
+                            <span>{colLabels[colKey]}</span>
+                            <small>({modeLabels[participantBatchSort[colKey]]})</small>
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveBatchPriorityColumn(colKey, -1)}
+                              title="우선순위 높이기"
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                cursor: idx === 0 ? 'default' : 'pointer',
+                                padding: '0 2px',
+                                fontSize: '13px'
+                              }}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === activeCols.length - 1}
+                              onClick={() => moveBatchPriorityColumn(colKey, 1)}
+                              title="우선순위 낮추기"
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                cursor: idx === activeCols.length - 1 ? 'default' : 'pointer',
+                                padding: '0 2px',
+                                fontSize: '13px'
+                              }}
+                            >
+                              ↓
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               <DataTable
                 page={page}
@@ -3555,7 +3881,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
         <div>
           <p className="eyebrow">TEAM OVERVIEW</p>
           <h1>{siteConfig?.welcome_title || '안녕하세요, 오늘도 함께 시작해요.'}</h1>
-          <p>{siteConfig?.welcome_subtitle || '청도지 사업단의 주요 현황을 한눈에 확인할 수 있습니다.'}</p>
+          <p style={{ color: 'inherit' }}>{siteConfig?.welcome_subtitle || '청도지 사업단의 주요 현황을 한눈에 확인할 수 있습니다.'}</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
@@ -4245,19 +4571,22 @@ function DataTable({
   if (page === 'participants') {
     const cols = [
       ['name', '이름'],
-      ['year', '연도'],
       ['cohort', '기수'],
       ['program_type', '유형'],
-      ['status', '상태']
+      ['status', '상태'],
+      ['year', '연도']
     ];
 
     return (
       <div className="table-wrap grid-lined-wrap">
-        <table className="grid-lined-table participant-lined-table">
+        <table
+          className="grid-lined-table participant-lined-table"
+          style={{ fontSize: '15px' }}
+        >
           <thead>
             <tr>
               {participantSelectMode && (
-                <th style={{ width: '44px', textAlign: 'center' }}>
+                <th style={{ width: '44px', textAlign: 'center', fontSize: '15px' }}>
                   <input
                     type="checkbox"
                     aria-label="전체 참여자 선택"
@@ -4270,7 +4599,7 @@ function DataTable({
                 </th>
               )}
               {cols.map(([colKey, colLabel]) => (
-                <th key={colKey}>
+                <th key={colKey} style={{ fontSize: '15px' }}>
                   <SortableHeader
                     label={colLabel}
                     active={participantSort?.key === colKey}
@@ -4279,7 +4608,17 @@ function DataTable({
                   />
                 </th>
               ))}
-              <th>관리</th>
+              <th
+                style={{
+                  width: '1%',
+                  whiteSpace: 'nowrap',
+                  textAlign: 'center',
+                  fontSize: '15px',
+                  paddingInline: '10px'
+                }}
+              >
+                관리
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -4292,7 +4631,7 @@ function DataTable({
               return (
                 <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
                   {participantSelectMode && (
-                    <td style={{ textAlign: 'center' }}>
+                    <td style={{ textAlign: 'center', fontSize: '15px' }}>
                       <input
                         type="checkbox"
                         aria-label={`${r.name} 선택`}
@@ -4301,42 +4640,58 @@ function DataTable({
                       />
                     </td>
                   )}
-                  <td>
+                  <td style={{ fontSize: '15px' }}>
                     <b>{r.name || '-'}</b>
                   </td>
-                  <td>
-                    <span className="year-badge">{meta.year}년</span>
-                  </td>
-                  <td>
+                  <td style={{ fontSize: '15px' }}>
                     <CohortPill cohort={r.cohort} />
                   </td>
-                  <td>
+                  <td style={{ fontSize: '15px' }}>
                     <span
                       className="type-color-badge"
                       style={{
                         backgroundColor: typeStyle.bg,
                         color: typeStyle.text,
-                        borderColor: typeStyle.border
+                        borderColor: typeStyle.border,
+                        fontSize: '14px'
                       }}
                     >
                       {meta.program_type}
                     </span>
                   </td>
-                  <td>
+                  <td style={{ fontSize: '15px' }}>
                     <span
                       className="type-color-badge"
                       style={{
                         backgroundColor: statusStyle.bg,
                         color: statusStyle.text,
-                        borderColor: statusStyle.border
+                        borderColor: statusStyle.border,
+                        fontSize: '14px'
                       }}
                     >
                       {r.status || '참여중'}
                     </span>
                   </td>
-                  <td>
-                    <div className="row-actions">
-                      <button type="button" onClick={() => onEdit(r)}>
+                  <td style={{ fontSize: '15px' }}>
+                    <span className="year-badge" style={{ fontSize: '14px' }}>
+                      {meta.year}년
+                    </span>
+                  </td>
+                  <td
+                    style={{
+                      width: '1%',
+                      whiteSpace: 'nowrap',
+                      textAlign: 'center',
+                      paddingInline: '10px',
+                      fontSize: '15px'
+                    }}
+                  >
+                    <div className="row-actions" style={{ justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        style={{ fontSize: '14px', padding: '5px 10px', whiteSpace: 'nowrap' }}
+                        onClick={() => onEdit(r)}
+                      >
                         수정
                       </button>
                     </div>
