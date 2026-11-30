@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import {
-LayoutDashboard,
+  LayoutDashboard,
   CalendarDays,
   Users,
   ClipboardCheck,
@@ -28,8 +28,6 @@ LayoutDashboard,
   Trash2,
   ArrowUpDown,
   LogOut,
-  FileSpreadsheet,
-  SlidersHorizontal,
   Pencil
 } from 'lucide-react';
 import AuthScreen from './AuthScreen';
@@ -67,30 +65,22 @@ const LINKAGE_PROGRAM_PRESETS = [
 const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
 
 const COHORT_EXACT_PALETTE = {
-  '1기': { bg: '#eef2ff', text: '#3730a3', border: '#c7d2fe' },
-  '2기': { bg: '#ecfdf5', text: '#065f46', border: '#a7f3d0' },
-  '3기': { bg: '#fff7ed', text: '#9a3412', border: '#fed7aa' },
-  '4기': { bg: '#fdf2f8', text: '#9d174d', border: '#fbcfe8' },
-  '5기': { bg: '#f0f9ff', text: '#075985', border: '#bae6fd' },
-  '6기': { bg: '#fefce8', text: '#854d0e', border: '#fef08a' },
-  '7기': { bg: '#f5f3ff', text: '#5b21b6', border: '#ddd6fe' }
+  '1기': { bg: '#f1f5f9', text: '#334155', border: '#cbd5e1' },
+  '2기': { bg: '#eef2f6', text: '#3b4d61', border: '#c5d1de' },
+  '3기': { bg: '#f3f1ec', text: '#575042', border: '#dcd5c7' },
+  '4기': { bg: '#f2eff4', text: '#4f4659', border: '#d6cedf' },
+  '5기': { bg: '#eef3f4', text: '#355259', border: '#c4d5d9' },
+  '6기': { bg: '#f4f2ec', text: '#5c533c', border: '#dfd8c3' },
+  '7기': { bg: '#f0f1f6', text: '#424963', border: '#cdd3e3' }
 };
 
-const COHORT_PALETTE = [
-  { bg: '#eef2ff', text: '#3730a3', border: '#c7d2fe' },
-  { bg: '#ecfdf5', text: '#065f46', border: '#a7f3d0' },
-  { bg: '#fff7ed', text: '#9a3412', border: '#fed7aa' },
-  { bg: '#fdf2f8', text: '#9d174d', border: '#fbcfe8' },
-  { bg: '#f0f9ff', text: '#075985', border: '#bae6fd' },
-  { bg: '#fefce8', text: '#854d0e', border: '#fef08a' },
-  { bg: '#f5f3ff', text: '#5b21b6', border: '#ddd6fe' }
-];
+const COHORT_PALETTE = Object.values(COHORT_EXACT_PALETTE);
 
 const PROGRAM_PALETTE = {
-  '국민취업지원제도': { bg: '#dbeafe', text: '#1e40af', border: '#93c5fd' },
-  '미래내일 일경험': { bg: '#d1fae5', text: '#065f46', border: '#6ee7b7' },
-  '직업훈련': { bg: '#fef3c7', text: '#92400e', border: '#fcd34d' },
-  '구직자 도약 패키지': { bg: '#ede9fe', text: '#5b21b6', border: '#c4b5fd' }
+  '국민취업지원제도': { bg: '#eef2f7', text: '#334e68', border: '#bcccdc' },
+  '미래내일 일경험': { bg: '#edf4f0', text: '#2f5241', border: '#bfd4c8' },
+  '직업훈련': { bg: '#f5f1e8', text: '#5c4b2e', border: '#ded4be' },
+  '구직자 도약 패키지': { bg: '#f1eff6', text: '#473f63', border: '#cfc9e0' }
 };
 
 const TYPE_ORDER_SHORT_FIRST = { '단기': 1, '중기': 2, '장기': 3 };
@@ -125,32 +115,32 @@ const getProgramStyle = (program) => {
 
 const CATEGORY_STYLES = {
   '프로그램': {
-    bg: '#e2ecfc',
-    border: '#3b82f6',
-    text: '#1e3a8a',
-    badgeBg: '#c7daf9',
-    badgeText: '#1e3a8a'
+    bg: '#eef2f7',
+    border: '#64748b',
+    text: '#1e293b',
+    badgeBg: '#e2e8f0',
+    badgeText: '#1e293b'
   },
   '사후관리': {
-    bg: '#daf3e8',
-    border: '#10b981',
-    text: '#064e3b',
-    badgeBg: '#b7e7d2',
-    badgeText: '#064e3b'
+    bg: '#edf4f0',
+    border: '#5f7d6e',
+    text: '#243b30',
+    badgeBg: '#dceae2',
+    badgeText: '#243b30'
   },
   '행사': {
-    bg: '#fae5d3',
-    border: '#ea580c',
-    text: '#7c2d12',
-    badgeBg: '#f6cfa9',
-    badgeText: '#7c2d12'
+    bg: '#f5f0e8',
+    border: '#8c6d46',
+    text: '#4a371e',
+    badgeBg: '#eae1d2',
+    badgeText: '#4a371e'
   },
   '기타': {
-    bg: '#e5e7eb',
-    border: '#6b7280',
-    text: '#1f2937',
-    badgeBg: '#d1d5db',
-    badgeText: '#111827'
+    bg: '#f1f5f9',
+    border: '#64748b',
+    text: '#334155',
+    badgeBg: '#e2e8f0',
+    badgeText: '#334155'
   }
 };
 
@@ -164,7 +154,6 @@ const HALF_HOUR_TIMES = Array.from({ length: 48 }, (_, idx) => {
 });
 
 const KR_HOLIDAYS = {
-  // 2026년 공휴일
   '2026-01-01': '신정',
   '2026-02-16': '설날 연휴',
   '2026-02-17': '설날',
@@ -187,8 +176,6 @@ const KR_HOLIDAYS = {
   '2026-10-05': '대체공휴일',
   '2026-10-09': '한글날',
   '2026-12-25': '성탄절',
-
-  // 2027년 공휴일
   '2027-01-01': '신정',
   '2027-02-06': '설날 연휴',
   '2027-02-07': '설날',
@@ -281,15 +268,15 @@ const PARTICIPANT_STATUS_OPTIONS = ['참여중', '수료', '중도탈락', '대�
 const PARTICIPANT_YEAR_OPTIONS = ['2026', '2027', '2028'];
 
 const PARTICIPANT_TYPE_PALETTE = {
-  '단기': { bg: '#e0f2fe', text: '#0369a1', border: '#7dd3fc' },
-  '중기': { bg: '#fef3c7', text: '#b45309', border: '#fcd34d' },
-  '장기': { bg: '#f3e8ff', text: '#6b21a8', border: '#d8b4fe' }
+  '단기': { bg: '#eef3f7', text: '#36536b', border: '#c3d3e0' },
+  '중기': { bg: '#f5f0e6', text: '#614e2a', border: '#dfd3bc' },
+  '장기': { bg: '#f1eef5', text: '#4b3f5e', border: '#d1c8de' }
 };
 
 const PARTICIPANT_STATUS_PALETTE = {
-  '참여중': { bg: '#dcfce7', text: '#15803d', border: '#86efac' },
-  '수료': { bg: '#dbeafe', text: '#1d4ed8', border: '#93c5fd' },
-  '중도탈락': { bg: '#fee2e2', text: '#b91c1c', border: '#fca5a5' },
+  '참여중': { bg: '#edf4ef', text: '#2f573c', border: '#bdd4c4' },
+  '수료': { bg: '#eef2f6', text: '#364f6b', border: '#c4d0de' },
+  '중도탈락': { bg: '#f6eded', text: '#693838', border: '#dec4c4' },
   '대기': { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' }
 };
 
@@ -548,6 +535,9 @@ const parseLinkageMeta = (record) => {
   }
   const participantName = record?.participant_name || meta.participant_name || '';
   const cohort = record?.cohort || meta.cohort || '1기';
+  const program_type = PARTICIPANT_TYPE_OPTIONS.includes(meta.program_type)
+    ? meta.program_type
+    : '단기';
   const program =
     record?.category && record.category !== '기타'
       ? record.category
@@ -564,6 +554,7 @@ const parseLinkageMeta = (record) => {
   return {
     participant_name: participantName,
     cohort,
+    program_type,
     program,
     doc_status: docStatus,
     completed,
@@ -585,67 +576,20 @@ const parseFollowupDates = (record) => {
       parsed = { note: trimmed };
     }
   }
+  const program_type = PARTICIPANT_TYPE_OPTIONS.includes(parsed.program_type)
+    ? parsed.program_type
+    : '단기';
+
   return {
     participant_name: record?.participant_name || parsed.participant_name || '',
     cohort: record?.cohort || parsed.cohort || '1기',
+    program_type,
     program: parsed.program || '',
     round1_date: normalizeDateInput(parsed.round1_date || ''),
     round2_date: normalizeDateInput(parsed.round2_date || ''),
     round3_date: normalizeDateInput(parsed.round3_date || ''),
     note: parsed.note !== undefined ? String(parsed.note) : String(record?.activity_name || '')
   };
-};
-
-const normalizeRowsFromCells = (cellsMatrix) => {
-  const rowsClean = (cellsMatrix || [])
-    .map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? '' : String(c).trim())) : []))
-    .filter((r) => r.some((c) => c !== ''));
-
-  if (!rowsClean.length) return [];
-
-  const firstCells = rowsClean[0].map((c) => c.replace(/\s+/g, ''));
-  const hasHeader =
-    firstCells.includes('이름') ||
-    firstCells.includes('성명') ||
-    firstCells.includes('참여자') ||
-    firstCells.toLowerCase().includes('name');
-
-  return hasHeader ? rowsClean.slice(1) : rowsClean;
-};
-
-const parseSpreadsheetText = (rawText) => {
-  const lines = String(rawText || '')
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .filter((l) => l.trim() !== '');
-  if (!lines.length) return [];
-
-  const delimiter = lines[0].includes('\t') ? '\t' : ',';
-  const splitRow = (line) => {
-    const out = [];
-    let cur = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQuotes && line[i + 1] === '"') {
-          cur += '"';
-          i += 1;
-        } else {
-          inQuotes = !inQuotes;
-        }
-      } else if (ch === delimiter && !inQuotes) {
-        out.push(cur.trim());
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    out.push(cur.trim());
-    return out;
-  };
-
-  return normalizeRowsFromCells(lines.map(splitRow));
 };
 
 const emptyForms = {
@@ -670,6 +614,7 @@ const emptyForms = {
     participant_id: '',
     participant_name: '',
     cohort: '1기',
+    program_type: '단기',
     program: '국민취업지원제도',
     customProgram: '',
     doc_status: '서류 제출전',
@@ -680,6 +625,7 @@ const emptyForms = {
     participant_id: '',
     participant_name: '',
     cohort: '1기',
+    program_type: '단기',
     program: '',
     round1_date: '',
     round2_date: '',
@@ -788,18 +734,21 @@ function App() {
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [modal, setModal] = useState(false);
-  const [bulkModal, setBulkModal] = useState(false);
-  const [bulkText, setBulkText] = useState('');
-  const [bulkPreviewRows, setBulkPreviewRows] = useState([]);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [manageModal, setManageModal] = useState(false);
-  const [selectedManageIds, setSelectedManageIds] = useState([]);
-  const excelFileInputRef = useRef(null);
 
   const [form, setForm] = useState({});
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [month, setMonth] = useState(new Date());
+
+  // 열 일괄 정렬 패널 토글 (닫아도 설정값 유지)
+  const [batchSortOpen, setBatchSortOpen] = useState({
+    participants: false,
+    consultations: false,
+    followups: false,
+    managers: false
+  });
+
+  // 참여자 관리 정렬
   const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
   const [participantBatchSort, setParticipantBatchSort] = useState({
     name: 'none',
@@ -808,20 +757,50 @@ function App() {
     status: 'none',
     year: 'none'
   });
-  const [participantBatchPriorityOrder, setParticipantBatchPriorityOrder] = useState([
-    'name',
-    'cohort',
-    'program_type',
-    'status',
-    'year'
-  ]);
   const [participantBatchSortActive, setParticipantBatchSortActive] = useState(false);
-  const [participantSelectMode, setParticipantSelectMode] = useState(false);
-  const [selectedParticipantIds, setSelectedParticipantIds] = useState([]);
-  const [managerSort, setManagerSort] = useState({ key: 'name', direction: 'asc' });
+
+  // 사후연계 정렬
   const [linkageSort, setLinkageSort] = useState({ key: 'name', direction: 'asc' });
+  const [linkageBatchSort, setLinkageBatchSort] = useState({
+    name: 'none',
+    cohort: 'none',
+    program_type: 'none',
+    program: 'none',
+    doc_status: 'none',
+    completed: 'none'
+  });
+  const [linkageBatchSortActive, setLinkageBatchSortActive] = useState(false);
+
+  // 사후관리 정렬
   const [followupSort, setFollowupSort] = useState({ key: 'name', direction: 'asc' });
+  const [followupBatchSort, setFollowupBatchSort] = useState({
+    name: 'none',
+    cohort: 'none',
+    program_type: 'none',
+    program: 'none',
+    round1: 'none',
+    round2: 'none',
+    round3: 'none'
+  });
+  const [followupBatchSortActive, setFollowupBatchSortActive] = useState(false);
+
+  // 담당자 관리 정렬
+  const [managerSort, setManagerSort] = useState({ key: 'name', direction: 'asc' });
+  const [managerBatchSort, setManagerBatchSort] = useState({
+    name: 'none',
+    role: 'none'
+  });
+  const [managerBatchSortActive, setManagerBatchSortActive] = useState(false);
+
+  // 체크박스 일괄 삭제 선택 상태
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [showNameSuggestions, setShowNameSuggestions] = useState(false);
+
+  const resetRowSelection = () => {
+    setSelectMode(false);
+    setSelectedIds([]);
+  };
 
   const cohortOptions = useMemo(() => {
     const set = new Set(PARTICIPANT_COHORT_OPTIONS);
@@ -833,6 +812,33 @@ function App() {
     });
     return Array.from(set);
   }, [rows.participants, siteConfig?.dashboard_config?.recruit_cohorts]);
+
+  const findParticipantRecord = (nameInput) => {
+    const clean = String(nameInput || '').trim().toLowerCase();
+    if (!clean) return null;
+    return (rows.participants || []).find(
+      (p) => String(p?.name || '').trim().toLowerCase() === clean
+    ) || null;
+  };
+
+  const getParticipantTypeForName = (nameInput, fallbackType = '') => {
+    const matched = findParticipantRecord(nameInput);
+    if (matched) {
+      return parseParticipantMeta(matched).program_type;
+    }
+    if (PARTICIPANT_TYPE_OPTIONS.includes(fallbackType)) {
+      return fallbackType;
+    }
+    return '단기';
+  };
+
+  const getParticipantCohortForName = (nameInput, fallbackCohort = '1기') => {
+    const matched = findParticipantRecord(nameInput);
+    if (matched?.cohort) {
+      return String(matched.cohort).trim();
+    }
+    return fallbackCohort || '1기';
+  };
 
   const loadSettings = async () => {
     if (!supabase) return;
@@ -1003,6 +1009,25 @@ function App() {
     return match ? parseLinkageMeta(match).program : '';
   };
 
+  const applyParticipantAutoFill = (rawName, baseForm) => {
+    const matched = findParticipantRecord(rawName);
+    if (!matched) {
+      return {
+        ...baseForm,
+        participant_name: rawName,
+        participant_id: null
+      };
+    }
+    const pMeta = parseParticipantMeta(matched);
+    return {
+      ...baseForm,
+      participant_name: matched.name,
+      participant_id: matched.id,
+      cohort: matched.cohort || baseForm.cohort || '1기',
+      program_type: pMeta.program_type || '단기'
+    };
+  };
+
   const openNew = () => {
     const targetTable = tableByPage[page] || 'schedules';
     setEditing(null);
@@ -1028,6 +1053,7 @@ function App() {
       setForm({
         ...emptyForms.consultations,
         cohort: '1기',
+        program_type: '단기',
         program: LINKAGE_PROGRAM_PRESETS[0],
         customProgram: '',
         doc_status: '서류 제출전',
@@ -1038,6 +1064,7 @@ function App() {
       setForm({
         ...emptyForms.followups,
         cohort: '1기',
+        program_type: '단기',
         program: '',
         round1_date: '',
         round2_date: '',
@@ -1062,6 +1089,7 @@ function App() {
   const openNewOnDate = (dateStr) => {
     const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : today;
     setPage('schedules');
+    resetRowSelection();
     setEditing(null);
     setForm({
       ...emptyForms.schedules,
@@ -1105,12 +1133,14 @@ function App() {
       });
     } else if (targetTable === 'consultations') {
       const meta = parseLinkageMeta(r);
+      const pName = meta.participant_name || resolveParticipantName(r);
       const isPreset = LINKAGE_PROGRAM_PRESETS.includes(meta.program);
       setForm({
         ...emptyForms.consultations,
         ...r,
-        participant_name: meta.participant_name || resolveParticipantName(r),
-        cohort: meta.cohort || '1기',
+        participant_name: pName,
+        cohort: getParticipantCohortForName(pName, meta.cohort || '1기'),
+        program_type: getParticipantTypeForName(pName, meta.program_type),
         program: isPreset ? meta.program : '직접 입력',
         customProgram: isPreset ? '' : meta.program,
         doc_status: meta.doc_status,
@@ -1119,11 +1149,13 @@ function App() {
       });
     } else if (targetTable === 'followups') {
       const fu = parseFollowupDates(r);
+      const pName = fu.participant_name || resolveParticipantName(r);
       setForm({
         ...emptyForms.followups,
         ...r,
-        participant_name: fu.participant_name || resolveParticipantName(r),
-        cohort: fu.cohort || '1기',
+        participant_name: pName,
+        cohort: getParticipantCohortForName(pName, fu.cohort || '1기'),
+        program_type: getParticipantTypeForName(pName, fu.program_type),
         program: fu.program || '',
         round1_date: fu.round1_date,
         round2_date: fu.round2_date,
@@ -1159,16 +1191,21 @@ function App() {
 
     const completed = Boolean(srcForm.completed);
     const participantName = String(srcForm.participant_name || '').trim();
-    const cohort = String(srcForm.cohort || '1기').trim();
+    const matchedParticipant = findParticipantRecord(participantName);
+    const cohort = matchedParticipant?.cohort
+      ? String(matchedParticipant.cohort).trim()
+      : String(srcForm.cohort || '1기').trim();
+    const program_type = matchedParticipant
+      ? parseParticipantMeta(matchedParticipant).program_type
+      : PARTICIPANT_TYPE_OPTIONS.includes(srcForm.program_type)
+      ? srcForm.program_type
+      : '단기';
     const note = String(srcForm.note || '').trim();
-
-    const matchedParticipant = rows.participants.find(
-      (p) => String(p.name || '').trim() === participantName
-    );
 
     const metaJson = JSON.stringify({
       participant_name: participantName,
       cohort,
+      program_type,
       program: chosenProgram,
       doc_status: docStatus,
       completed,
@@ -1192,20 +1229,25 @@ function App() {
 
   const buildFollowupPayload = (srcForm, actorName, ownerId = currentUserId) => {
     const participantName = String(srcForm.participant_name || '').trim();
-    const cohort = String(srcForm.cohort || '1기').trim();
+    const matchedParticipant = findParticipantRecord(participantName);
+    const cohort = matchedParticipant?.cohort
+      ? String(matchedParticipant.cohort).trim()
+      : String(srcForm.cohort || '1기').trim();
+    const program_type = matchedParticipant
+      ? parseParticipantMeta(matchedParticipant).program_type
+      : PARTICIPANT_TYPE_OPTIONS.includes(srcForm.program_type)
+      ? srcForm.program_type
+      : '단기';
     const program = String(srcForm.program || '').trim();
     const round1_date = normalizeDateInput(srcForm.round1_date || '');
     const round2_date = normalizeDateInput(srcForm.round2_date || '');
     const round3_date = normalizeDateInput(srcForm.round3_date || '');
     const note = String(srcForm.note || '').trim();
 
-    const matchedParticipant = rows.participants.find(
-      (p) => String(p.name || '').trim() === participantName
-    );
-
     const memoJson = JSON.stringify({
       participant_name: participantName,
       cohort,
+      program_type,
       program,
       round1_date,
       round2_date,
@@ -1355,145 +1397,6 @@ function App() {
     await load(currentUserId);
   };
 
-  const syncBulkTextAndPreview = (textVal) => {
-    setBulkText(textVal);
-    setBulkPreviewRows(parseSpreadsheetText(textVal));
-  };
-
-  const handleBulkImportSubmit = async (e) => {
-    e.preventDefault();
-    if (!supabase) return;
-    if ((page === 'consultations' || page === 'followups') && !currentUserId) {
-      setError('로그인 정보가 확인되지 않아 일괄 등록할 수 없습니다.');
-      return;
-    }
-
-    const rowsToImport = bulkPreviewRows.length ? bulkPreviewRows : parseSpreadsheetText(bulkText);
-    if (!rowsToImport.length) {
-      setError('등록할 행 데이터를 입력하거나 파일을 선택해 주세요.');
-      return;
-    }
-
-    const actorName = session?.user?.user_metadata?.full_name || '담당자';
-    setBulkBusy(true);
-    setError('');
-
-    try {
-      if (page === 'consultations') {
-        const insertList = rowsToImport
-          .map((cells) => {
-            const nameVal = String(cells[0] || '').trim();
-            if (!nameVal) return null;
-            const cohortVal = String(cells[1] || '1기').trim() || '1기';
-            const programVal = String(cells[2] || LINKAGE_PROGRAM_PRESETS[0]).trim() || LINKAGE_PROGRAM_PRESETS[0];
-            const rawDoc = String(cells[3] || '').trim();
-            const docVal =
-              LINKAGE_DOC_STATUSES.includes(rawDoc)
-                ? rawDoc
-                : /완료/.test(rawDoc)
-                ? '서류 제출완료'
-                : '서류 제출전';
-            const noteVal = String(cells[4] || '').trim();
-            const completedVal = /^(y|yes|true|1|완료|o)$/i.test(String(cells[5] || '').trim());
-
-            return buildLinkagePayload(
-              {
-                participant_name: nameVal,
-                cohort: cohortVal,
-                program: LINKAGE_PROGRAM_PRESETS.includes(programVal) ? programVal : '직접 입력',
-                customProgram: LINKAGE_PROGRAM_PRESETS.includes(programVal) ? '' : programVal,
-                doc_status: docVal,
-                completed: completedVal,
-                note: noteVal
-              },
-              actorName,
-              currentUserId
-            );
-          })
-          .filter(Boolean);
-
-        if (!insertList.length) {
-          setError('유효한 참여자 이름 행이 없습니다.');
-          return;
-        }
-        const { error: insErr } = await supabase.from('consultations').insert(insertList);
-        if (insErr) {
-          setError(insErr.message);
-          return;
-        }
-      } else if (page === 'followups') {
-        const insertList = rowsToImport
-          .map((cells) => {
-            const nameVal = String(cells[0] || '').trim();
-            if (!nameVal) return null;
-            const cohortVal = String(cells[1] || '1기').trim() || '1기';
-            const r1 = normalizeDateInput(cells[2] || '');
-            const r2 = normalizeDateInput(cells[3] || '');
-            const r3 = normalizeDateInput(cells[4] || '');
-            const noteVal = String(cells[5] || '').trim();
-            const programVal = String(cells[6] || '').trim();
-
-            return buildFollowupPayload(
-              {
-                participant_name: nameVal,
-                cohort: cohortVal,
-                program: programVal,
-                round1_date: r1,
-                round2_date: r2,
-                round3_date: r3,
-                note: noteVal
-              },
-              actorName,
-              currentUserId
-            );
-          })
-          .filter(Boolean);
-
-        if (!insertList.length) {
-          setError('유효한 참여자 이름 행이 없습니다.');
-          return;
-        }
-        const { error: insErr } = await supabase.from('followups').insert(insertList);
-        if (insErr) {
-          setError(insErr.message);
-          return;
-        }
-      }
-
-      setBulkModal(false);
-      setBulkText('');
-      setBulkPreviewRows([]);
-      await load(currentUserId);
-    } finally {
-      setBulkBusy(false);
-    }
-  };
-
-  const handleExcelFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError('');
-    const lowerName = String(file.name || '').toLowerCase();
-    const isBinaryExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
-
-    try {
-      if (isBinaryExcel) {
-        setError(
-          '.xlsx/.xls 파일 직접 업로드는 현재 미지원입니다. 엑셀 시트에서 행을 드래그해 복사(Ctrl+C) 후 붙여넣기 하거나, CSV(.csv) 파일로 저장해 업로드해 주세요.'
-        );
-        e.target.value = '';
-        return;
-      }
-
-      const text = await file.text();
-      syncBulkTextAndPreview(text);
-    } catch (err) {
-      setError(`파일을 읽는 중 오류가 발생했습니다: ${err?.message || '알 수 없는 오류'}`);
-    } finally {
-      e.target.value = '';
-    }
-  };
-
   const remove = async (id) => {
     if (!id || !supabase) return;
     const table = tableByPage[page];
@@ -1509,17 +1412,35 @@ function App() {
       return;
     }
     setModal(false);
-    setSelectedManageIds((prev) => prev.filter((itemId) => itemId !== id));
+    setSelectedIds((prev) => prev.filter((itemId) => itemId !== id));
     await load(currentUserId);
   };
 
-  const handleBulkDeleteSelected = async () => {
-    if (!supabase || !selectedManageIds.length) return;
+  const toggleSelectMode = () => {
+    setSelectMode((prev) => {
+      if (prev) setSelectedIds([]);
+      return !prev;
+    });
+  };
+
+  const toggleSelectId = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllRows = (list) => {
+    const ids = (list || []).map((item) => item.id).filter(Boolean);
+    const allChecked = ids.length > 0 && ids.every((id) => selectedIds.includes(id));
+    setSelectedIds(allChecked ? [] : ids);
+  };
+
+  const handleBulkDeleteRows = async () => {
+    if (!supabase || !selectedIds.length) return;
     const table = tableByPage[page];
     if (!table) return;
-    if (!confirm(`선택한 ${selectedManageIds.length}건을 일괄 삭제할까요?`)) return;
-
-    let delQuery = supabase.from(table).delete().in('id', selectedManageIds);
+    if (!confirm(`선택한 ${selectedIds.length}건을 삭제할까요?`)) return;
+    let delQuery = supabase.from(table).delete().in('id', selectedIds);
     if ((table === 'consultations' || table === 'followups') && currentUserId) {
       delQuery = delQuery.eq('user_id', currentUserId);
     }
@@ -1528,20 +1449,8 @@ function App() {
       setError(delErr.message);
       return;
     }
-    setSelectedManageIds([]);
+    resetRowSelection();
     await load(currentUserId);
-  };
-
-  const toggleSelectManageRow = (id) => {
-    setSelectedManageIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const toggleSelectAllManageRows = (allRows) => {
-    const allIds = allRows.map((r) => r.id).filter(Boolean);
-    const allSelected = allIds.length > 0 && allIds.every((id) => selectedManageIds.includes(id));
-    setSelectedManageIds(allSelected ? [] : allIds);
   };
 
   const toggleFormManager = (managerName) => {
@@ -1550,41 +1459,6 @@ function App() {
     const exists = current.includes(cleanName);
     const next = exists ? current.filter((m) => m !== cleanName) : [...current, cleanName];
     setForm({ ...form, managers: next });
-  };
-
-  const toggleParticipantSelectMode = () => {
-    setParticipantSelectMode((prev) => {
-      if (prev) setSelectedParticipantIds([]);
-      return !prev;
-    });
-  };
-
-  const toggleSelectParticipantId = (id) => {
-    setSelectedParticipantIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const toggleSelectAllParticipants = (list) => {
-    const ids = (list || []).map((item) => item.id).filter(Boolean);
-    const allChecked = ids.length > 0 && ids.every((id) => selectedParticipantIds.includes(id));
-    setSelectedParticipantIds(allChecked ? [] : ids);
-  };
-
-  const handleBulkDeleteParticipants = async () => {
-    if (!supabase || !selectedParticipantIds.length) return;
-    if (!confirm(`선택한 ${selectedParticipantIds.length}명의 참여자를 삭제할까요?`)) return;
-    const { error: delErr } = await supabase
-      .from('participants')
-      .delete()
-      .in('id', selectedParticipantIds);
-    if (delErr) {
-      setError(delErr.message);
-      return;
-    }
-    setSelectedParticipantIds([]);
-    setParticipantSelectMode(false);
-    await load(currentUserId);
   };
 
   const handleParticipantSort = (key) => {
@@ -1597,36 +1471,14 @@ function App() {
     });
   };
 
-  const applyParticipantBatchSort = (nextRules, nextOrder = null) => {
-    const targetRules = nextRules || participantBatchSort;
-    const targetOrder = nextOrder || participantBatchPriorityOrder;
-    setParticipantBatchSort(targetRules);
-    if (nextOrder) {
-      setParticipantBatchPriorityOrder(nextOrder);
-    }
-    const hasAny = Object.values(targetRules).some((v) => v && v !== 'none');
+  const applyParticipantBatchSort = (nextRules) => {
+    setParticipantBatchSort(nextRules);
+    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
     setParticipantBatchSortActive(hasAny);
   };
 
-  const moveBatchPriorityColumn = (colKey, dir) => {
-    const idx = participantBatchPriorityOrder.indexOf(colKey);
-    const targetIdx = idx + dir;
-    if (idx === -1 || targetIdx < 0 || targetIdx >= participantBatchPriorityOrder.length) return;
-    const nextOrder = [...participantBatchPriorityOrder];
-    [nextOrder[idx], nextOrder[targetIdx]] = [nextOrder[targetIdx], nextOrder[idx]];
-    applyParticipantBatchSort(participantBatchSort, nextOrder);
-  };
-
-  const handleManagerSort = (key) => {
-    setManagerSort((prev) => {
-      if (prev.key === key) {
-        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
-      }
-      return { key, direction: 'asc' };
-    });
-  };
-
   const handleLinkageSort = (key) => {
+    setLinkageBatchSortActive(false);
     setLinkageSort((prev) => {
       if (prev.key === key) {
         return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
@@ -1635,13 +1487,42 @@ function App() {
     });
   };
 
+  const applyLinkageBatchSort = (nextRules) => {
+    setLinkageBatchSort(nextRules);
+    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    setLinkageBatchSortActive(hasAny);
+  };
+
   const handleFollowupSort = (key) => {
+    setFollowupBatchSortActive(false);
     setFollowupSort((prev) => {
       if (prev.key === key) {
         return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
       }
       return { key, direction: 'asc' };
     });
+  };
+
+  const applyFollowupBatchSort = (nextRules) => {
+    setFollowupBatchSort(nextRules);
+    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    setFollowupBatchSortActive(hasAny);
+  };
+
+  const handleManagerSort = (key) => {
+    setManagerBatchSortActive(false);
+    setManagerSort((prev) => {
+      if (prev.key === key) {
+        return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+      }
+      return { key, direction: 'asc' };
+    });
+  };
+
+  const applyManagerBatchSort = (nextRules) => {
+    setManagerBatchSort(nextRules);
+    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    setManagerBatchSortActive(hasAny);
   };
 
   const participantName = (id) => rows.participants.find((p) => p.id === id)?.name || '참여자 정보 없음';
@@ -1695,17 +1576,20 @@ function App() {
       : data.filter((r) => {
           const meta = parseLinkageMeta(r);
           const fu = parseFollowupDates(r);
-          const fuProg = getLinkedProgramForParticipant(
-            fu.participant_name || participantName(r.participant_id),
-            fu.program
-          );
+          const lName = meta.participant_name || participantName(r.participant_id);
+          const lType = getParticipantTypeForName(lName, meta.program_type);
+          const fName = fu.participant_name || participantName(r.participant_id);
+          const fType = getParticipantTypeForName(fName, fu.program_type);
+          const fuProg = getLinkedProgramForParticipant(fName, fu.program);
           const pMeta = parseParticipantMeta(r);
           return (
             JSON.stringify(r).toLowerCase().includes(query.toLowerCase()) ||
             participantName(r.participant_id).includes(query) ||
-            meta.participant_name.includes(query) ||
+            lName.includes(query) ||
+            lType.includes(query) ||
             meta.program.includes(query) ||
-            fu.participant_name.includes(query) ||
+            fName.includes(query) ||
+            fType.includes(query) ||
             fuProg.includes(query) ||
             pMeta.year.includes(query) ||
             pMeta.program_type.includes(query) ||
@@ -1715,50 +1599,42 @@ function App() {
 
     if (page === 'participants') {
       if (participantBatchSortActive) {
-        const batchKeys = participantBatchPriorityOrder;
-        const compareByCol = (a, b, colKey, mode) => {
-          if (!mode || mode === 'none') return 0;
-          const mA = parseParticipantMeta(a);
-          const mB = parseParticipantMeta(b);
-          if (colKey === 'name') {
-            const cmp = String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'ko', {
-              sensitivity: 'base'
-            });
-            return mode === 'asc' ? cmp : -cmp;
-          }
-          if (colKey === 'year') {
-            const cmp = Number(mA.year || 0) - Number(mB.year || 0);
-            return mode === 'asc' ? cmp : -cmp;
-          }
-          if (colKey === 'cohort') {
-            const cA = String(a?.cohort || '').trim();
-            const cB = String(b?.cohort || '').trim();
-            const nA = extractCohortNumber(cA);
-            const nB = extractCohortNumber(cB);
-            const cmp = nA !== nB ? nA - nB : cA.localeCompare(cB, 'ko', { sensitivity: 'base' });
-            return mode === 'asc' ? cmp : -cmp;
-          }
-          if (colKey === 'program_type') {
-            const tA = String(mA.program_type || '').trim();
-            const tB = String(mB.program_type || '').trim();
-            const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
-            const rA = mapObj[tA] ?? 99;
-            const rB = mapObj[tB] ?? 99;
-            if (rA !== rB) return rA - rB;
-            return tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
-          }
-          if (colKey === 'status') {
-            const sA = String(a?.status || '').trim();
-            const sB = String(b?.status || '').trim();
-            const cmp = sA.localeCompare(sB, 'ko', { sensitivity: 'base' });
-            return mode === 'asc' ? cmp : -cmp;
-          }
-          return 0;
-        };
-
+        const keys = ['name', 'cohort', 'program_type', 'status', 'year'];
         return [...searched].sort((a, b) => {
-          for (const colKey of batchKeys) {
-            const diff = compareByCol(a, b, colKey, participantBatchSort[colKey]);
+          for (const colKey of keys) {
+            const mode = participantBatchSort[colKey];
+            if (!mode || mode === 'none') continue;
+            const mA = parseParticipantMeta(a);
+            const mB = parseParticipantMeta(b);
+            let diff = 0;
+            if (colKey === 'name') {
+              diff = String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'ko', {
+                sensitivity: 'base'
+              });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'cohort') {
+              const cA = String(a?.cohort || '').trim();
+              const cB = String(b?.cohort || '').trim();
+              const nA = extractCohortNumber(cA);
+              const nB = extractCohortNumber(cB);
+              diff = nA !== nB ? nA - nB : cA.localeCompare(cB, 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'program_type') {
+              const tA = String(mA.program_type || '').trim();
+              const tB = String(mB.program_type || '').trim();
+              const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+              const rA = mapObj[tA] ?? 99;
+              const rB = mapObj[tB] ?? 99;
+              diff = rA !== rB ? rA - rB : tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
+            } else if (colKey === 'status') {
+              diff = String(a?.status || '').trim().localeCompare(String(b?.status || '').trim(), 'ko', {
+                sensitivity: 'base'
+              });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'year') {
+              diff = Number(mA.year || 0) - Number(mB.year || 0);
+              if (mode === 'desc') diff = -diff;
+            }
             if (diff !== 0) return diff;
           }
           return 0;
@@ -1795,6 +1671,22 @@ function App() {
     }
 
     if (page === 'managers') {
+      if (managerBatchSortActive) {
+        const keys = ['name', 'role'];
+        return [...searched].sort((a, b) => {
+          for (const colKey of keys) {
+            const mode = managerBatchSort[colKey];
+            if (!mode || mode === 'none') continue;
+            const vA = String(a?.[colKey] ?? '').trim();
+            const vB = String(b?.[colKey] ?? '').trim();
+            let diff = vA.localeCompare(vB, 'ko', { sensitivity: 'base' });
+            if (mode === 'desc') diff = -diff;
+            if (diff !== 0) return diff;
+          }
+          return 0;
+        });
+      }
+
       const { key, direction } = managerSort;
       const factor = direction === 'asc' ? 1 : -1;
       return [...searched].sort((a, b) => {
@@ -1805,24 +1697,123 @@ function App() {
     }
 
     if (page === 'consultations') {
+      if (linkageBatchSortActive) {
+        const keys = ['name', 'cohort', 'program_type', 'program', 'doc_status', 'completed'];
+        return [...searched].sort((a, b) => {
+          for (const colKey of keys) {
+            const mode = linkageBatchSort[colKey];
+            if (!mode || mode === 'none') continue;
+            const mA = parseLinkageMeta(a);
+            const mB = parseLinkageMeta(b);
+            const nA = mA.participant_name || participantName(a.participant_id);
+            const nB = mB.participant_name || participantName(b.participant_id);
+            const tA = getParticipantTypeForName(nA, mA.program_type);
+            const tB = getParticipantTypeForName(nB, mB.program_type);
+            let diff = 0;
+            if (colKey === 'name') {
+              diff = nA.localeCompare(nB, 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'cohort') {
+              const numA = extractCohortNumber(mA.cohort);
+              const numB = extractCohortNumber(mB.cohort);
+              diff = numA !== numB ? numA - numB : mA.cohort.localeCompare(mB.cohort, 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'program_type') {
+              const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+              const rA = mapObj[tA] ?? 99;
+              const rB = mapObj[tB] ?? 99;
+              diff = rA !== rB ? rA - rB : tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
+            } else if (colKey === 'program') {
+              diff = String(mA.program || '').localeCompare(String(mB.program || ''), 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'doc_status') {
+              diff = String(mA.doc_status || '').localeCompare(String(mB.doc_status || ''), 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'completed') {
+              diff = Number(Boolean(mA.completed)) - Number(Boolean(mB.completed));
+              if (mode === 'desc') diff = -diff;
+            }
+            if (diff !== 0) return diff;
+          }
+          return 0;
+        });
+      }
+
       const { key, direction } = linkageSort;
       const factor = direction === 'asc' ? 1 : -1;
       const getVal = (item) => {
         const m = parseLinkageMeta(item);
-        if (key === 'name') return m.participant_name || participantName(item.participant_id);
+        const pName = m.participant_name || participantName(item.participant_id);
+        if (key === 'name') return pName;
         if (key === 'cohort') return m.cohort;
+        if (key === 'program_type') return getParticipantTypeForName(pName, m.program_type);
         if (key === 'program') return m.program;
         if (key === 'doc_status') return m.doc_status;
         if (key === 'note') return m.note;
         if (key === 'completed') return m.completed ? '1' : '0';
         return '';
       };
-      return [...searched].sort(
-        (a, b) => String(getVal(a)).localeCompare(String(getVal(b)), 'ko', { sensitivity: 'base' }) * factor
-      );
+      return [...searched].sort((a, b) => {
+        if (key === 'cohort') {
+          const mA = parseLinkageMeta(a);
+          const mB = parseLinkageMeta(b);
+          const numA = extractCohortNumber(mA.cohort);
+          const numB = extractCohortNumber(mB.cohort);
+          const cmp = numA !== numB ? numA - numB : mA.cohort.localeCompare(mB.cohort, 'ko', { sensitivity: 'base' });
+          return cmp * factor;
+        }
+        return String(getVal(a)).localeCompare(String(getVal(b)), 'ko', { sensitivity: 'base' }) * factor;
+      });
     }
 
     if (page === 'followups') {
+      if (followupBatchSortActive) {
+        const keys = ['name', 'cohort', 'program_type', 'program', 'round1', 'round2', 'round3'];
+        return [...searched].sort((a, b) => {
+          for (const colKey of keys) {
+            const mode = followupBatchSort[colKey];
+            if (!mode || mode === 'none') continue;
+            const fA = parseFollowupDates(a);
+            const fB = parseFollowupDates(b);
+            const nA = fA.participant_name || participantName(a.participant_id);
+            const nB = fB.participant_name || participantName(b.participant_id);
+            const tA = getParticipantTypeForName(nA, fA.program_type);
+            const tB = getParticipantTypeForName(nB, fB.program_type);
+            const progA = getLinkedProgramForParticipant(nA, fA.program);
+            const progB = getLinkedProgramForParticipant(nB, fB.program);
+            let diff = 0;
+            if (colKey === 'name') {
+              diff = nA.localeCompare(nB, 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'cohort') {
+              const numA = extractCohortNumber(fA.cohort);
+              const numB = extractCohortNumber(fB.cohort);
+              diff = numA !== numB ? numA - numB : fA.cohort.localeCompare(fB.cohort, 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'program_type') {
+              const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+              const rA = mapObj[tA] ?? 99;
+              const rB = mapObj[tB] ?? 99;
+              diff = rA !== rB ? rA - rB : tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
+            } else if (colKey === 'program') {
+              diff = String(progA || '').localeCompare(String(progB || ''), 'ko', { sensitivity: 'base' });
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'round1') {
+              diff = String(fA.round1_date || '').localeCompare(String(fB.round1_date || ''));
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'round2') {
+              diff = String(fA.round2_date || '').localeCompare(String(fB.round2_date || ''));
+              if (mode === 'desc') diff = -diff;
+            } else if (colKey === 'round3') {
+              diff = String(fA.round3_date || '').localeCompare(String(fB.round3_date || ''));
+              if (mode === 'desc') diff = -diff;
+            }
+            if (diff !== 0) return diff;
+          }
+          return 0;
+        });
+      }
+
       const { key, direction } = followupSort;
       const factor = direction === 'asc' ? 1 : -1;
       const getVal = (item) => {
@@ -1830,6 +1821,7 @@ function App() {
         const nameVal = f.participant_name || participantName(item.participant_id);
         if (key === 'name') return nameVal;
         if (key === 'cohort') return f.cohort;
+        if (key === 'program_type') return getParticipantTypeForName(nameVal, f.program_type);
         if (key === 'program') return getLinkedProgramForParticipant(nameVal, f.program);
         if (key === 'round1') return f.round1_date;
         if (key === 'round2') return f.round2_date;
@@ -1837,13 +1829,37 @@ function App() {
         if (key === 'note') return f.note;
         return '';
       };
-      return [...searched].sort(
-        (a, b) => String(getVal(a)).localeCompare(String(getVal(b)), 'ko', { sensitivity: 'base' }) * factor
-      );
+      return [...searched].sort((a, b) => {
+        if (key === 'cohort') {
+          const fA = parseFollowupDates(a);
+          const fB = parseFollowupDates(b);
+          const numA = extractCohortNumber(fA.cohort);
+          const numB = extractCohortNumber(fB.cohort);
+          const cmp = numA !== numB ? numA - numB : fA.cohort.localeCompare(fB.cohort, 'ko', { sensitivity: 'base' });
+          return cmp * factor;
+        }
+        return String(getVal(a)).localeCompare(String(getVal(b)), 'ko', { sensitivity: 'base' }) * factor;
+      });
     }
 
     return searched;
-  }, [rows, page, query, participantSort, participantBatchSort, participantBatchPriorityOrder, participantBatchSortActive, managerSort, linkageSort, followupSort]);
+  }, [
+    rows,
+    page,
+    query,
+    participantSort,
+    participantBatchSort,
+    participantBatchSortActive,
+    managerSort,
+    managerBatchSort,
+    managerBatchSortActive,
+    linkageSort,
+    linkageBatchSort,
+    linkageBatchSortActive,
+    followupSort,
+    followupBatchSort,
+    followupBatchSortActive
+  ]);
 
   if (!supabase) return <SetupScreen />;
   if (!authReady) return null;
@@ -1873,8 +1889,14 @@ function App() {
     );
   };
 
-  const supportsBulkUpload = page === 'consultations' || page === 'followups';
-  const supportsManageModal = page === 'consultations' || page === 'followups';
+  const supportsBatchSortPage = ['participants', 'consultations', 'followups', 'managers'].includes(page);
+  const supportsBatchDeletePage = ['participants', 'consultations', 'followups', 'managers'].includes(page);
+  const registerButtonLabel =
+    page === 'managers'
+      ? '담당자 등록'
+      : page === 'participants' || page === 'consultations' || page === 'followups'
+      ? '참여자 등록'
+      : '새로 등록';
 
   return (
     <div className="app-shell">
@@ -1899,10 +1921,7 @@ function App() {
                 setPage(id);
                 setQuery('');
                 setSavedNotice('');
-                setManageModal(false);
-                setSelectedManageIds([]);
-                setParticipantSelectMode(false);
-                setSelectedParticipantIds([]);
+                resetRowSelection();
                 setMobileNav(false);
               }}
             >
@@ -2002,60 +2021,50 @@ function App() {
                       : page === 'attendance'
                       ? '참여자별 출결 내역을 기록하고 확인합니다.'
                       : page === 'consultations'
-                      ? '내 계정에 저장된 사후연계 참여자, 프로그램, 서류 제출상태 및 완료 여부를 관리합니다.'
+                      ? '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 프로그램, 서류 제출상태 및 완료 여부를 관리합니다.'
                       : page === 'managers'
                       ? '선임 매니저와 매니저 명단을 등록하고 열 기준으로 정렬합니다.'
-                      : '내 계정에 저장된 수료자 사후관리 대상 참여자와 1차·2차·3차 진행 일자를 관리합니다.'}
+                      : '참여자 DB 기반으로 이름·기수·유형이 자동 반영되며 1차·2차·3차 사후관리 일자를 관리합니다.'}
                   </p>
                 </div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {supportsBulkUpload && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setBulkText('');
-                        setBulkPreviewRows([]);
-                        setBulkModal(true);
-                      }}
-                    >
-                      <FileSpreadsheet size={16} /> 엑셀 일괄 등록
-                    </button>
-                  )}
-                  <button className="primary" onClick={openNew}>
-                    <Plus size={17} />{' '}
-                    {page === 'consultations' || page === 'followups'
-                      ? '참여자 등록'
-                      : '새로 등록'}
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button type="button" className="primary" onClick={openNew}>
+                    <Plus size={17} /> {registerButtonLabel}
                   </button>
-                  {page === 'participants' && (
+
+                  {supportsBatchSortPage && (
                     <button
                       type="button"
-                      className={participantSelectMode ? 'danger' : 'secondary'}
-                      onClick={toggleParticipantSelectMode}
+                      className={batchSortOpen[page] ? 'primary' : 'secondary'}
+                      onClick={() =>
+                        setBatchSortOpen((prev) => ({
+                          ...prev,
+                          [page]: !prev[page]
+                        }))
+                      }
                     >
-                      <Trash2 size={16} /> {participantSelectMode ? '선택 취소' : '삭제'}
+                      <ArrowUpDown size={16} /> 열 일괄 정렬
                     </button>
                   )}
-                  {page === 'participants' && participantSelectMode && selectedParticipantIds.length > 0 && (
+
+                  {supportsBatchDeletePage && (
+                    <button
+                      type="button"
+                      className={selectMode ? 'danger' : 'secondary'}
+                      onClick={toggleSelectMode}
+                    >
+                      <Trash2 size={16} /> {selectMode ? '선택 취소' : '삭제'}
+                    </button>
+                  )}
+
+                  {supportsBatchDeletePage && selectMode && selectedIds.length > 0 && (
                     <button
                       type="button"
                       className="danger"
-                      onClick={handleBulkDeleteParticipants}
+                      onClick={handleBulkDeleteRows}
                     >
-                      <Trash2 size={16} /> 선택 {selectedParticipantIds.length}명 삭제
-                    </button>
-                  )}
-                  {supportsManageModal && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setSelectedManageIds([]);
-                        setManageModal(true);
-                      }}
-                    >
-                      <SlidersHorizontal size={16} /> 관리
+                      <Trash2 size={16} /> 선택 {selectedIds.length}건 삭제
                     </button>
                   )}
                 </div>
@@ -2075,7 +2084,7 @@ function App() {
                 </span>
               </div>
 
-              {page === 'participants' && (
+              {page === 'participants' && batchSortOpen.participants && (
                 <div
                   className="panel"
                   style={{
@@ -2084,6 +2093,7 @@ function App() {
                     display: 'flex',
                     flexWrap: 'wrap',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: '10px'
                   }}
                 >
@@ -2171,15 +2181,6 @@ function App() {
 
                   <button
                     type="button"
-                    className="primary"
-                    style={{ fontSize: '14px', padding: '5px 12px' }}
-                    onClick={() => applyParticipantBatchSort(participantBatchSort, participantBatchPriorityOrder)}
-                  >
-                    일괄 정렬 적용
-                  </button>
-
-                  <button
-                    type="button"
                     className="secondary"
                     style={{ fontSize: '14px', padding: '5px 10px' }}
                     onClick={() => {
@@ -2190,97 +2191,312 @@ function App() {
                         status: 'none',
                         year: 'none'
                       };
-                      const defaultOrder = ['name', 'cohort', 'program_type', 'status', 'year'];
                       setParticipantBatchSort(reset);
-                      setParticipantBatchPriorityOrder(defaultOrder);
                       setParticipantBatchSortActive(false);
                     }}
                   >
                     초기화
                   </button>
+                </div>
+              )}
 
-                  {(() => {
-                    const colLabels = {
-                      name: '이름',
-                      cohort: '기수',
-                      program_type: '유형',
-                      status: '상태',
-                      year: '연도'
-                    };
-                    const modeLabels = {
-                      asc: '오름차순',
-                      desc: '내림차순',
-                      type_short_first: '단기·중기·장기',
-                      type_long_first: '장기·중기·단기'
-                    };
-                    const activeCols = participantBatchPriorityOrder.filter(
-                      (k) => participantBatchSort[k] && participantBatchSort[k] !== 'none'
-                    );
-                    if (!activeCols.length) return null;
-                    return (
-                      <div
-                        style={{
-                          width: '100%',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: '8px',
-                          paddingTop: '8px',
-                          borderTop: '1px solid var(--border, #e2e8f0)'
-                        }}
-                      >
-                        <span style={{ fontSize: '13px', fontWeight: 600 }}>우선순위 지정:</span>
-                        {activeCols.map((colKey, idx) => (
-                          <span
-                            key={colKey}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '3px 8px',
-                              borderRadius: '999px',
-                              backgroundColor: '#f1f5f9',
-                              fontSize: '13px'
-                            }}
-                          >
-                            <b>{idx + 1}순위</b>
-                            <span>{colLabels[colKey]}</span>
-                            <small>({modeLabels[participantBatchSort[colKey]]})</small>
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => moveBatchPriorityColumn(colKey, -1)}
-                              title="우선순위 높이기"
-                              style={{
-                                border: 'none',
-                                background: 'transparent',
-                                cursor: idx === 0 ? 'default' : 'pointer',
-                                padding: '0 2px',
-                                fontSize: '13px'
-                              }}
-                            >
-                              ↑
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === activeCols.length - 1}
-                              onClick={() => moveBatchPriorityColumn(colKey, 1)}
-                              title="우선순위 낮추기"
-                              style={{
-                                border: 'none',
-                                background: 'transparent',
-                                cursor: idx === activeCols.length - 1 ? 'default' : 'pointer',
-                                padding: '0 2px',
-                                fontSize: '13px'
-                              }}
-                            >
-                              ↓
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    );
-                  })()}
+              {page === 'consultations' && batchSortOpen.consultations && (
+                <div
+                  className="panel"
+                  style={{
+                    padding: '12px 16px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px'
+                  }}
+                >
+                  <b style={{ fontSize: '15px', marginRight: '2px' }}>열 일괄 정렬</b>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    이름
+                    <select
+                      value={linkageBatchSort.name}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, name: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    기수
+                    <select
+                      value={linkageBatchSort.cohort}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, cohort: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    유형
+                    <select
+                      value={linkageBatchSort.program_type}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, program_type: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="type_short_first">단기, 중기, 장기 순</option>
+                      <option value="type_long_first">장기, 중기, 단기 순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    사후연계 프로그램
+                    <select
+                      value={linkageBatchSort.program}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, program: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    서류 제출 상태
+                    <select
+                      value={linkageBatchSort.doc_status}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, doc_status: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    완료
+                    <select
+                      value={linkageBatchSort.completed}
+                      onChange={(e) => applyLinkageBatchSort({ ...linkageBatchSort, completed: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="desc">완료 우선</option>
+                      <option value="asc">미완료 우선</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ fontSize: '14px', padding: '5px 10px' }}
+                    onClick={() => {
+                      setLinkageBatchSort({
+                        name: 'none',
+                        cohort: 'none',
+                        program_type: 'none',
+                        program: 'none',
+                        doc_status: 'none',
+                        completed: 'none'
+                      });
+                      setLinkageBatchSortActive(false);
+                    }}
+                  >
+                    초기화
+                  </button>
+                </div>
+              )}
+
+              {page === 'followups' && batchSortOpen.followups && (
+                <div
+                  className="panel"
+                  style={{
+                    padding: '12px 16px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px'
+                  }}
+                >
+                  <b style={{ fontSize: '15px', marginRight: '2px' }}>열 일괄 정렬</b>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    이름
+                    <select
+                      value={followupBatchSort.name}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, name: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    기수
+                    <select
+                      value={followupBatchSort.cohort}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, cohort: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    유형
+                    <select
+                      value={followupBatchSort.program_type}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, program_type: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="type_short_first">단기, 중기, 장기 순</option>
+                      <option value="type_long_first">장기, 중기, 단기 순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    사후연계 프로그램
+                    <select
+                      value={followupBatchSort.program}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, program: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    사후관리 1차
+                    <select
+                      value={followupBatchSort.round1}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, round1: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    사후관리 2차
+                    <select
+                      value={followupBatchSort.round2}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, round2: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    사후관리 3차
+                    <select
+                      value={followupBatchSort.round3}
+                      onChange={(e) => applyFollowupBatchSort({ ...followupBatchSort, round3: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ fontSize: '14px', padding: '5px 10px' }}
+                    onClick={() => {
+                      setFollowupBatchSort({
+                        name: 'none',
+                        cohort: 'none',
+                        program_type: 'none',
+                        program: 'none',
+                        round1: 'none',
+                        round2: 'none',
+                        round3: 'none'
+                      });
+                      setFollowupBatchSortActive(false);
+                    }}
+                  >
+                    초기화
+                  </button>
+                </div>
+              )}
+
+              {page === 'managers' && batchSortOpen.managers && (
+                <div
+                  className="panel"
+                  style={{
+                    padding: '12px 16px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '10px'
+                  }}
+                >
+                  <b style={{ fontSize: '15px', marginRight: '2px' }}>열 일괄 정렬</b>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    담당자명
+                    <select
+                      value={managerBatchSort.name}
+                      onChange={(e) => applyManagerBatchSort({ ...managerBatchSort, name: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <label style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    담당역할
+                    <select
+                      value={managerBatchSort.role}
+                      onChange={(e) => applyManagerBatchSort({ ...managerBatchSort, role: e.target.value })}
+                      style={{ fontSize: '14px', padding: '4px 8px' }}
+                    >
+                      <option value="none">미지정</option>
+                      <option value="asc">오름차순</option>
+                      <option value="desc">내림차순</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ fontSize: '14px', padding: '5px 10px' }}
+                    onClick={() => {
+                      setManagerBatchSort({
+                        name: 'none',
+                        role: 'none'
+                      });
+                      setManagerBatchSortActive(false);
+                    }}
+                  >
+                    초기화
+                  </button>
                 </div>
               )}
 
@@ -2288,6 +2504,9 @@ function App() {
                 page={page}
                 rows={filtered}
                 participantName={participantName}
+                getParticipantType={(nameVal, fallbackType) =>
+                  getParticipantTypeForName(nameVal, fallbackType)
+                }
                 getLinkedProgram={(nameVal, fallbackProg) =>
                   getLinkedProgramForParticipant(nameVal, fallbackProg)
                 }
@@ -2295,10 +2514,10 @@ function App() {
                 onDelete={remove}
                 participantSort={participantSort}
                 onSortParticipant={handleParticipantSort}
-                participantSelectMode={participantSelectMode}
-                selectedParticipantIds={selectedParticipantIds}
-                onToggleSelectParticipant={toggleSelectParticipantId}
-                onToggleSelectAllParticipants={toggleSelectAllParticipants}
+                selectMode={selectMode}
+                selectedIds={selectedIds}
+                onToggleSelectId={toggleSelectId}
+                onToggleSelectAllRows={toggleSelectAllRows}
                 managerSort={managerSort}
                 onSortManager={handleManagerSort}
                 linkageSort={linkageSort}
@@ -2327,184 +2546,6 @@ function App() {
         </div>
       </main>
 
-      {manageModal && supportsManageModal && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setManageModal(false);
-          }}
-        >
-          <div className="modal modal-wide">
-            <div className="modal-head">
-              <div>
-                <p className="eyebrow">BATCH MANAGE & EDIT</p>
-                <h2>{pageTitle} 목록 관리</h2>
-              </div>
-              <button className="icon-btn" onClick={() => setManageModal(false)}>
-                <X />
-              </button>
-            </div>
-
-            <div className="manage-toolbar">
-              <label className="table-checkbox-wrap">
-                <input
-                  type="checkbox"
-                  checked={
-                    filtered.length > 0 &&
-                    filtered.every((r) => selectedManageIds.includes(r.id))
-                  }
-                  onChange={() => toggleSelectAllManageRows(filtered)}
-                />
-                <span>전체 선택 ({selectedManageIds.length}건 선택됨)</span>
-              </label>
-
-              <button
-                type="button"
-                className="danger bulk-del-btn"
-                disabled={!selectedManageIds.length}
-                onClick={handleBulkDeleteSelected}
-              >
-                <Trash2 size={15} /> 선택 일괄 삭제
-              </button>
-            </div>
-
-            <div className="manage-list-wrap">
-              {filtered.length ? (
-                filtered.map((r) => {
-                  const isLinkage = page === 'consultations';
-                  const meta = isLinkage ? parseLinkageMeta(r) : null;
-                  const fu = !isLinkage ? parseFollowupDates(r) : null;
-                  const displayName = isLinkage
-                    ? meta.participant_name || participantName(r.participant_id)
-                    : fu.participant_name || participantName(r.participant_id);
-                  const cohortVal = isLinkage ? meta.cohort : fu.cohort;
-                  const progVal = isLinkage
-                    ? meta.program
-                    : getLinkedProgramForParticipant(displayName, fu.program);
-                  const subSummary = isLinkage
-                    ? `${meta.doc_status}${meta.note ? ` · ${meta.note}` : ''}`
-                    : `1차: ${fu.round1_date || '-'} / 2차: ${fu.round2_date || '-'} / 3차: ${
-                        fu.round3_date || '-'
-                      }${fu.note ? ` · ${fu.note}` : ''}`;
-
-                  return (
-                    <div key={r.id} className="manage-row-item">
-                      <label className="table-checkbox-wrap" style={{ flex: 1, minWidth: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedManageIds.includes(r.id)}
-                          onChange={() => toggleSelectManageRow(r.id)}
-                        />
-                        <div className="manage-row-text">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <b>{displayName}</b>
-                            {cohortVal && <span className="pill">{cohortVal}</span>}
-                            {progVal && <span className="pill">{progVal}</span>}
-                          </div>
-                          <small className="muted">{subSummary}</small>
-                        </div>
-                      </label>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => {
-                          setManageModal(false);
-                          openEdit(r, page);
-                        }}
-                      >
-                        <Pencil size={14} /> 수정
-                      </button>
-                    </div>
-                  );
-                })
-              ) : (
-                <Empty text="관리할 참여자 데이터가 없습니다." />
-              )}
-            </div>
-
-            <div className="modal-actions">
-              <button type="button" className="secondary" onClick={() => setManageModal(false)}>
-                닫기
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {bulkModal && supportsBulkUpload && (
-        <div
-          className="modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setBulkModal(false);
-          }}
-        >
-          <div className="modal">
-            <div className="modal-head">
-              <div>
-                <p className="eyebrow">BULK IMPORT</p>
-                <h2>{pageTitle} 엑셀 일괄 등록</h2>
-              </div>
-              <button className="icon-btn" onClick={() => setBulkModal(false)}>
-                <X />
-              </button>
-            </div>
-
-            <form onSubmit={handleBulkImportSubmit}>
-              <div className="form-grid">
-                <div className="wide">
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    {page === 'consultations'
-                      ? '엑셀에서 행을 복사해 붙여넣거나 파일을 선택하세요. 열 순서: 이름, 기수, 사후연계 프로그램, 서류 제출상태(서류 제출전/서류 제출완료), 특이사항'
-                      : '엑셀에서 행을 복사해 붙여넣거나 파일을 선택하세요. 열 순서: 이름, 기수, 사후관리 1차(YYYY-MM-DD), 사후관리 2차(YYYY-MM-DD), 사후관리 3차(YYYY-MM-DD), 특이사항'}
-                  </p>
-                  <div style={{ display: 'flex', gap: '8px', marginBottom: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <input
-                      ref={excelFileInputRef}
-                      type="file"
-                      accept=".csv,.tsv,.txt"
-                      style={{ display: 'none' }}
-                      onChange={handleExcelFileUpload}
-                    />
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => excelFileInputRef.current?.click()}
-                    >
-                      <FileSpreadsheet size={15} /> 엑셀 / CSV 파일 선택
-                    </button>
-                    {bulkPreviewRows.length > 0 && (
-                      <span className="count">
-                        인식된 데이터: <b>{bulkPreviewRows.length}</b>행
-                      </span>
-                    )}
-                  </div>
-                  <textarea
-                    rows="7"
-                    placeholder={
-                      page === 'consultations'
-                        ? '홍길동\t1기\t국민취업지원제도\t서류 제출전\t상담 완료\n김영희\t2기\t미래내일 일경험\t서류 제출완료\t서류 확인됨'
-                        : '홍길동\t1기\t2026-11-10\t2026-11-24\t\t1·2차 완료\n김영희\t2기\t2026-11-12\t\t\t1차 진행'
-                    }
-                    value={bulkText}
-                    onChange={(e) => syncBulkTextAndPreview(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="modal-actions" style={{ marginTop: '18px' }}>
-                <button type="button" className="secondary" onClick={() => setBulkModal(false)}>
-                  취소
-                </button>
-                <button type="submit" className="primary" disabled={bulkBusy}>
-                  {bulkBusy ? '등록 중...' : '일괄 등록하기'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {modal && (
         <div
           className="modal-backdrop"
@@ -2519,7 +2560,9 @@ function App() {
                 <h2>
                   {editing
                     ? '정보 수정'
-                    : page === 'consultations' || page === 'followups'
+                    : page === 'managers'
+                    ? '담당자 등록'
+                    : page === 'participants' || page === 'consultations' || page === 'followups'
                     ? '참여자 등록'
                     : titles[page] + ' 등록'}
                 </h2>
@@ -2533,45 +2576,51 @@ function App() {
               {page === 'consultations' ? (
                 <div className="form-grid">
                   <label className="wide" style={{ position: 'relative' }}>
-                    이름
+                    이름 (참여자 관리 DB 자동 연동)
                     <input
                       type="text"
                       required
-                      placeholder="참여자 이름 입력"
+                      placeholder="참여자 이름 입력 또는 선택"
                       value={form.participant_name || ''}
                       onFocus={() => setShowNameSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowNameSuggestions(false), 160)}
                       onChange={(e) => {
-                        setForm({ ...form, participant_name: e.target.value });
+                        setForm(applyParticipantAutoFill(e.target.value, form));
                         setShowNameSuggestions(true);
                       }}
                     />
                     {showNameSuggestions && suggestedParticipants.length > 0 && (
                       <div className="name-suggestion-dropdown">
-                        {suggestedParticipants.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className="name-suggestion-item"
-                            onMouseDown={() => {
-                              setForm({
-                                ...form,
-                                participant_name: p.name,
-                                participant_id: p.id,
-                                cohort: p.cohort || form.cohort || '1기'
-                              });
-                              setShowNameSuggestions(false);
-                            }}
-                          >
-                            <b>{p.name}</b>
-                            <small>{p.cohort || '기수 미지정'}</small>
-                          </button>
-                        ))}
+                        {suggestedParticipants.map((p) => {
+                          const pMeta = parseParticipantMeta(p);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className="name-suggestion-item"
+                              onMouseDown={() => {
+                                setForm({
+                                  ...form,
+                                  participant_name: p.name,
+                                  participant_id: p.id,
+                                  cohort: p.cohort || form.cohort || '1기',
+                                  program_type: pMeta.program_type || '단기'
+                                });
+                                setShowNameSuggestions(false);
+                              }}
+                            >
+                              <b>{p.name}</b>
+                              <small>
+                                {p.cohort || '1기'} · {pMeta.program_type || '단기'}
+                              </small>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </label>
 
-                  <label className="wide">
+                  <label>
                     기수
                     <select
                       value={form.cohort || '1기'}
@@ -2580,6 +2629,20 @@ function App() {
                       {cohortOptions.map((c) => (
                         <option key={c} value={c}>
                           {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    유형
+                    <select
+                      value={form.program_type || '단기'}
+                      onChange={(e) => setForm({ ...form, program_type: e.target.value })}
+                    >
+                      {PARTICIPANT_TYPE_OPTIONS.map((tp) => (
+                        <option key={tp} value={tp}>
+                          {tp}
                         </option>
                       ))}
                     </select>
@@ -2614,7 +2677,7 @@ function App() {
                   )}
 
                   <label className="wide">
-                    서류 제출상태
+                    서류 제출 상태
                     <select
                       value={form.doc_status || '서류 제출전'}
                       onChange={(e) => setForm({ ...form, doc_status: e.target.value })}
@@ -2640,45 +2703,51 @@ function App() {
               ) : page === 'followups' ? (
                 <div className="form-grid">
                   <label className="wide" style={{ position: 'relative' }}>
-                    이름
+                    이름 (참여자 관리 DB 자동 연동)
                     <input
                       type="text"
                       required
-                      placeholder="참여자 이름 입력"
+                      placeholder="참여자 이름 입력 또는 선택"
                       value={form.participant_name || ''}
                       onFocus={() => setShowNameSuggestions(true)}
                       onBlur={() => setTimeout(() => setShowNameSuggestions(false), 160)}
                       onChange={(e) => {
-                        setForm({ ...form, participant_name: e.target.value });
+                        setForm(applyParticipantAutoFill(e.target.value, form));
                         setShowNameSuggestions(true);
                       }}
                     />
                     {showNameSuggestions && suggestedParticipants.length > 0 && (
                       <div className="name-suggestion-dropdown">
-                        {suggestedParticipants.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className="name-suggestion-item"
-                            onMouseDown={() => {
-                              setForm({
-                                ...form,
-                                participant_name: p.name,
-                                participant_id: p.id,
-                                cohort: p.cohort || form.cohort || '1기'
-                              });
-                              setShowNameSuggestions(false);
-                            }}
-                          >
-                            <b>{p.name}</b>
-                            <small>{p.cohort || '기수 미지정'}</small>
-                          </button>
-                        ))}
+                        {suggestedParticipants.map((p) => {
+                          const pMeta = parseParticipantMeta(p);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              className="name-suggestion-item"
+                              onMouseDown={() => {
+                                setForm({
+                                  ...form,
+                                  participant_name: p.name,
+                                  participant_id: p.id,
+                                  cohort: p.cohort || form.cohort || '1기',
+                                  program_type: pMeta.program_type || '단기'
+                                });
+                                setShowNameSuggestions(false);
+                              }}
+                            >
+                              <b>{p.name}</b>
+                              <small>
+                                {p.cohort || '1기'} · {pMeta.program_type || '단기'}
+                              </small>
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                   </label>
 
-                  <label className="wide">
+                  <label>
                     기수
                     <select
                       value={form.cohort || '1기'}
@@ -2687,6 +2756,20 @@ function App() {
                       {cohortOptions.map((c) => (
                         <option key={c} value={c}>
                           {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label>
+                    유형
+                    <select
+                      value={form.program_type || '단기'}
+                      onChange={(e) => setForm({ ...form, program_type: e.target.value })}
+                    >
+                      {PARTICIPANT_TYPE_OPTIONS.map((tp) => (
+                        <option key={tp} value={tp}>
+                          {tp}
                         </option>
                       ))}
                     </select>
@@ -3110,7 +3193,7 @@ function App() {
   );
 }
 
-function DashboardEditForm({ dashConfig, onSave, notice }) {
+function DashboardEditForm({ dashConfig, onSave, notice }) {function DashboardEditForm({ dashConfig, onSave, notice }) {
   const [draft, setDraft] = useState(() => normalizeDashboardConfig(dashConfig));
   const [activeCardTab, setActiveCardTab] = useState('notices');
   const [newCohortName, setNewCohortName] = useState('');
@@ -4378,15 +4461,16 @@ function DataTable({
   page,
   rows,
   participantName,
+  getParticipantType,
   getLinkedProgram,
   onEdit,
   onDelete,
   participantSort,
   onSortParticipant,
-  participantSelectMode,
-  selectedParticipantIds,
-  onToggleSelectParticipant,
-  onToggleSelectAllParticipants,
+  selectMode,
+  selectedIds,
+  onToggleSelectId,
+  onToggleSelectAllRows,
   managerSort,
   onSortManager,
   linkageSort,
@@ -4397,50 +4481,104 @@ function DataTable({
   onSortFollowup,
   onChangeFollowupRound
 }) {
+  const centerCell = { textAlign: 'center', verticalAlign: 'middle' };
+  const editColStyle = {
+    width: '1%',
+    whiteSpace: 'nowrap',
+    textAlign: 'center',
+    verticalAlign: 'middle',
+    paddingInline: '10px'
+  };
+
   if (page === 'consultations') {
     const cols = [
       ['name', '이름'],
       ['cohort', '기수'],
+      ['program_type', '유형'],
       ['program', '사후연계 프로그램'],
-      ['doc_status', '서류 제출상태'],
+      ['doc_status', '서류 제출 상태'],
       ['note', '특이사항'],
       ['completed', '완료']
     ];
 
     return (
       <div className="table-wrap grid-lined-wrap">
-        <table className="grid-lined-table linkage-table">
+        <table className="grid-lined-table linkage-table" style={{ textAlign: 'center' }}>
           <thead>
             <tr>
+              {selectMode && (
+                <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="전체 선택"
+                    checked={rows.length > 0 && rows.every((r) => (selectedIds || []).includes(r.id))}
+                    onChange={() => onToggleSelectAllRows?.(rows)}
+                  />
+                </th>
+              )}
               {cols.map(([key, label]) => (
                 <th
                   key={key}
+                  style={{ textAlign: 'center', verticalAlign: 'middle' }}
                   className={key === 'completed' ? 'complete-col-th' : ''}
                 >
-                  <SortableHeader
-                    label={label}
-                    active={linkageSort?.key === key}
-                    direction={linkageSort?.direction}
-                    onClick={() => onSortLinkage?.(key)}
-                  />
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <SortableHeader
+                      label={label}
+                      active={linkageSort?.key === key}
+                      direction={linkageSort?.direction}
+                      onClick={() => onSortLinkage?.(key)}
+                    />
+                  </div>
                 </th>
               ))}
+              <th style={editColStyle}>관리</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const meta = parseLinkageMeta(r);
               const displayName = meta.participant_name || participantName(r.participant_id);
+              const typeVal = getParticipantType
+                ? getParticipantType(displayName, meta.program_type)
+                : meta.program_type;
+              const typeStyle = getParticipantTypeStyle(typeVal);
+              const isChecked = (selectedIds || []).includes(r.id);
+
               return (
-                <tr key={r.id}>
-                  <td><b>{displayName}</b></td>
-                  <td>
+                <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
+                  {selectMode && (
+                    <td style={centerCell}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${displayName} 선택`}
+                        checked={isChecked}
+                        onChange={() => onToggleSelectId?.(r.id)}
+                      />
+                    </td>
+                  )}
+                  <td style={centerCell}>
+                    <b>{displayName}</b>
+                  </td>
+                  <td style={centerCell}>
                     <CohortPill cohort={meta.cohort} />
                   </td>
-                  <td>
+                  <td style={centerCell}>
+                    <span
+                      className="type-color-badge"
+                      style={{
+                        backgroundColor: typeStyle.bg,
+                        color: typeStyle.text,
+                        borderColor: typeStyle.border
+                      }}
+                    >
+                      {typeVal}
+                    </span>
+                  </td>
+                  <td style={centerCell}>
                     <ProgramPill program={meta.program} />
                   </td>
-                  <td>
+                  <td style={centerCell}>
                     <select
                       className={
                         'inline-table-select doc-status-select ' +
@@ -4456,10 +4594,10 @@ function DataTable({
                       ))}
                     </select>
                   </td>
-                  <td>
+                  <td style={centerCell}>
                     <span className="truncate">{meta.note || '-'}</span>
                   </td>
-                  <td style={{ textAlign: 'center' }}>
+                  <td style={centerCell}>
                     <input
                       type="checkbox"
                       className="pure-complete-checkbox"
@@ -4467,6 +4605,17 @@ function DataTable({
                       checked={Boolean(meta.completed)}
                       onChange={() => onToggleLinkageCompleted?.(r)}
                     />
+                  </td>
+                  <td style={editColStyle}>
+                    <div className="row-actions" style={{ justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        style={{ whiteSpace: 'nowrap' }}
+                        onClick={() => onEdit(r, 'consultations')}
+                      >
+                        수정
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -4484,6 +4633,7 @@ function DataTable({
     const cols = [
       ['name', '이름'],
       ['cohort', '기수'],
+      ['program_type', '유형'],
       ['program', '사후연계 프로그램'],
       ['round1', '사후관리 1차'],
       ['round2', '사후관리 2차'],
@@ -4493,43 +4643,87 @@ function DataTable({
 
     return (
       <div className="table-wrap grid-lined-wrap">
-        <table className="grid-lined-table followup-table">
+        <table className="grid-lined-table followup-table" style={{ textAlign: 'center' }}>
           <thead>
             <tr>
+              {selectMode && (
+                <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="전체 선택"
+                    checked={rows.length > 0 && rows.every((r) => (selectedIds || []).includes(r.id))}
+                    onChange={() => onToggleSelectAllRows?.(rows)}
+                  />
+                </th>
+              )}
               {cols.map(([key, label]) => (
                 <th
                   key={key}
+                  style={{ textAlign: 'center', verticalAlign: 'middle' }}
                   className={
                     key === 'round1' || key === 'round2' || key === 'round3'
                       ? 'followup-round-th'
                       : ''
                   }
                 >
-                  <SortableHeader
-                    label={label}
-                    active={followupSort?.key === key}
-                    direction={followupSort?.direction}
-                    onClick={() => onSortFollowup?.(key)}
-                  />
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <SortableHeader
+                      label={label}
+                      active={followupSort?.key === key}
+                      direction={followupSort?.direction}
+                      onClick={() => onSortFollowup?.(key)}
+                    />
+                  </div>
                 </th>
               ))}
+              <th style={editColStyle}>관리</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const fu = parseFollowupDates(r);
               const displayName = fu.participant_name || participantName(r.participant_id);
+              const typeVal = getParticipantType
+                ? getParticipantType(displayName, fu.program_type)
+                : fu.program_type;
+              const typeStyle = getParticipantTypeStyle(typeVal);
               const progName = getLinkedProgram ? getLinkedProgram(displayName, fu.program) : fu.program;
+              const isChecked = (selectedIds || []).includes(r.id);
+
               return (
-                <tr key={r.id}>
-                  <td><b>{displayName}</b></td>
-                  <td>
+                <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
+                  {selectMode && (
+                    <td style={centerCell}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${displayName} 선택`}
+                        checked={isChecked}
+                        onChange={() => onToggleSelectId?.(r.id)}
+                      />
+                    </td>
+                  )}
+                  <td style={centerCell}>
+                    <b>{displayName}</b>
+                  </td>
+                  <td style={centerCell}>
                     <CohortPill cohort={fu.cohort} />
                   </td>
-                  <td>
+                  <td style={centerCell}>
+                    <span
+                      className="type-color-badge"
+                      style={{
+                        backgroundColor: typeStyle.bg,
+                        color: typeStyle.text,
+                        borderColor: typeStyle.border
+                      }}
+                    >
+                      {typeVal}
+                    </span>
+                  </td>
+                  <td style={centerCell}>
                     <ProgramPill program={progName} />
                   </td>
-                  <td className="followup-round-td">
+                  <td className="followup-round-td" style={centerCell}>
                     <input
                       type="date"
                       className="inline-date-input followup-round-input"
@@ -4537,7 +4731,7 @@ function DataTable({
                       onChange={(e) => onChangeFollowupRound?.(r, 'round1_date', e.target.value)}
                     />
                   </td>
-                  <td className="followup-round-td">
+                  <td className="followup-round-td" style={centerCell}>
                     <input
                       type="date"
                       className="inline-date-input followup-round-input"
@@ -4545,7 +4739,7 @@ function DataTable({
                       onChange={(e) => onChangeFollowupRound?.(r, 'round2_date', e.target.value)}
                     />
                   </td>
-                  <td className="followup-round-td">
+                  <td className="followup-round-td" style={centerCell}>
                     <input
                       type="date"
                       className="inline-date-input followup-round-input"
@@ -4553,8 +4747,19 @@ function DataTable({
                       onChange={(e) => onChangeFollowupRound?.(r, 'round3_date', e.target.value)}
                     />
                   </td>
-                  <td>
+                  <td style={centerCell}>
                     <span className="truncate">{fu.note || '-'}</span>
+                  </td>
+                  <td style={editColStyle}>
+                    <div className="row-actions" style={{ justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        style={{ whiteSpace: 'nowrap' }}
+                        onClick={() => onEdit(r, 'followups')}
+                      >
+                        수정
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -4581,44 +4786,33 @@ function DataTable({
       <div className="table-wrap grid-lined-wrap">
         <table
           className="grid-lined-table participant-lined-table"
-          style={{ fontSize: '15px' }}
+          style={{ fontSize: '15px', textAlign: 'center' }}
         >
           <thead>
             <tr>
-              {participantSelectMode && (
-                <th style={{ width: '44px', textAlign: 'center', fontSize: '15px' }}>
+              {selectMode && (
+                <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle', fontSize: '15px' }}>
                   <input
                     type="checkbox"
                     aria-label="전체 참여자 선택"
-                    checked={
-                      rows.length > 0 &&
-                      rows.every((r) => (selectedParticipantIds || []).includes(r.id))
-                    }
-                    onChange={() => onToggleSelectAllParticipants?.(rows)}
+                    checked={rows.length > 0 && rows.every((r) => (selectedIds || []).includes(r.id))}
+                    onChange={() => onToggleSelectAllRows?.(rows)}
                   />
                 </th>
               )}
               {cols.map(([colKey, colLabel]) => (
-                <th key={colKey} style={{ fontSize: '15px' }}>
-                  <SortableHeader
-                    label={colLabel}
-                    active={participantSort?.key === colKey}
-                    direction={participantSort?.direction}
-                    onClick={() => onSortParticipant?.(colKey)}
-                  />
+                <th key={colKey} style={{ fontSize: '15px', textAlign: 'center', verticalAlign: 'middle' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <SortableHeader
+                      label={colLabel}
+                      active={participantSort?.key === colKey}
+                      direction={participantSort?.direction}
+                      onClick={() => onSortParticipant?.(colKey)}
+                    />
+                  </div>
                 </th>
               ))}
-              <th
-                style={{
-                  width: '1%',
-                  whiteSpace: 'nowrap',
-                  textAlign: 'center',
-                  fontSize: '15px',
-                  paddingInline: '10px'
-                }}
-              >
-                관리
-              </th>
+              <th style={{ ...editColStyle, fontSize: '15px' }}>관리</th>
             </tr>
           </thead>
           <tbody>
@@ -4626,27 +4820,27 @@ function DataTable({
               const meta = parseParticipantMeta(r);
               const typeStyle = getParticipantTypeStyle(meta.program_type);
               const statusStyle = getParticipantStatusStyle(r.status);
-              const isChecked = (selectedParticipantIds || []).includes(r.id);
+              const isChecked = (selectedIds || []).includes(r.id);
 
               return (
                 <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
-                  {participantSelectMode && (
-                    <td style={{ textAlign: 'center', fontSize: '15px' }}>
+                  {selectMode && (
+                    <td style={{ ...centerCell, fontSize: '15px' }}>
                       <input
                         type="checkbox"
                         aria-label={`${r.name} 선택`}
                         checked={isChecked}
-                        onChange={() => onToggleSelectParticipant?.(r.id)}
+                        onChange={() => onToggleSelectId?.(r.id)}
                       />
                     </td>
                   )}
-                  <td style={{ fontSize: '15px' }}>
+                  <td style={{ ...centerCell, fontSize: '15px' }}>
                     <b>{r.name || '-'}</b>
                   </td>
-                  <td style={{ fontSize: '15px' }}>
+                  <td style={{ ...centerCell, fontSize: '15px' }}>
                     <CohortPill cohort={r.cohort} />
                   </td>
-                  <td style={{ fontSize: '15px' }}>
+                  <td style={{ ...centerCell, fontSize: '15px' }}>
                     <span
                       className="type-color-badge"
                       style={{
@@ -4659,7 +4853,7 @@ function DataTable({
                       {meta.program_type}
                     </span>
                   </td>
-                  <td style={{ fontSize: '15px' }}>
+                  <td style={{ ...centerCell, fontSize: '15px' }}>
                     <span
                       className="type-color-badge"
                       style={{
@@ -4672,20 +4866,12 @@ function DataTable({
                       {r.status || '참여중'}
                     </span>
                   </td>
-                  <td style={{ fontSize: '15px' }}>
+                  <td style={{ ...centerCell, fontSize: '15px' }}>
                     <span className="year-badge" style={{ fontSize: '14px' }}>
                       {meta.year}년
                     </span>
                   </td>
-                  <td
-                    style={{
-                      width: '1%',
-                      whiteSpace: 'nowrap',
-                      textAlign: 'center',
-                      paddingInline: '10px',
-                      fontSize: '15px'
-                    }}
-                  >
+                  <td style={{ ...editColStyle, fontSize: '15px' }}>
                     <div className="row-actions" style={{ justifyContent: 'center' }}>
                       <button
                         type="button"
@@ -4701,7 +4887,96 @@ function DataTable({
             })}
           </tbody>
         </table>
-        {!rows.length && <Empty text="등록된 참여자가 없습니다. 새로 등록해 주세요." />}
+        {!rows.length && <Empty text="등록된 참여자가 없습니다. 참여자 등록을 눌러 추가해 주세요." />}
+      </div>
+    );
+  }
+
+  if (page === 'managers') {
+    const cols = [
+      ['name', '담당자명'],
+      ['role', '담당 역할'],
+      ['memo', '비고']
+    ];
+
+    return (
+      <div className="table-wrap grid-lined-wrap">
+        <table className="grid-lined-table" style={{ textAlign: 'center' }}>
+          <thead>
+            <tr>
+              {selectMode && (
+                <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="전체 담당자 선택"
+                    checked={rows.length > 0 && rows.every((r) => (selectedIds || []).includes(r.id))}
+                    onChange={() => onToggleSelectAllRows?.(rows)}
+                  />
+                </th>
+              )}
+              {cols.map(([colKey, colLabel]) => (
+                <th key={colKey} style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                  <div style={{ display: 'flex', justifyContent: 'center' }}>
+                    <SortableHeader
+                      label={colLabel}
+                      active={managerSort?.key === colKey}
+                      direction={managerSort?.direction}
+                      onClick={() => onSortManager?.(colKey)}
+                    />
+                  </div>
+                </th>
+              ))}
+              <th style={editColStyle}>관리</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const isChecked = (selectedIds || []).includes(r.id);
+              return (
+                <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
+                  {selectMode && (
+                    <td style={centerCell}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${r.name} 선택`}
+                        checked={isChecked}
+                        onChange={() => onToggleSelectId?.(r.id)}
+                      />
+                    </td>
+                  )}
+                  <td style={centerCell}>
+                    <b>{r.name || '-'}</b>
+                  </td>
+                  <td style={centerCell}>
+                    <span
+                      className={
+                        'role-badge ' +
+                        (r.role === '선임 매니저' ? 'senior' : 'junior')
+                      }
+                    >
+                      {r.role || '매니저'}
+                    </span>
+                  </td>
+                  <td style={centerCell}>
+                    <span className="truncate">{r.memo || '-'}</span>
+                  </td>
+                  <td style={editColStyle}>
+                    <div className="row-actions" style={{ justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        style={{ whiteSpace: 'nowrap' }}
+                        onClick={() => onEdit(r, 'managers')}
+                      >
+                        수정
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {!rows.length && <Empty text="등록된 담당자가 없습니다. 담당자 등록을 눌러 추가해 주세요." />}
       </div>
     );
   }
@@ -4712,64 +4987,36 @@ function DataTable({
       ['participant_id', '참여자'],
       ['status', '출결 상태'],
       ['memo', '비고']
-    ],
-    managers: [
-      ['name', '담당자명'],
-      ['role', '담당 역할'],
-      ['memo', '비고']
     ]
   };
 
   return (
     <div className="table-wrap">
-      <table>
+      <table style={{ textAlign: 'center' }}>
         <thead>
           <tr>
-            {(columns[page] || []).map(([colKey, colLabel]) => {
-              if (page === 'managers') {
-                return (
-                  <th key={colKey}>
-                    <SortableHeader
-                      label={colLabel}
-                      active={managerSort?.key === colKey}
-                      direction={managerSort?.direction}
-                      onClick={() => onSortManager?.(colKey)}
-                    />
-                  </th>
-                );
-              }
-              return <th key={colKey}>{colLabel}</th>;
-            })}
-            <th>관리</th>
+            {(columns[page] || []).map(([, colLabel]) => (
+              <th key={colLabel} style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                {colLabel}
+              </th>
+            ))}
+            <th style={editColStyle}>관리</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
               {(columns[page] || []).map(([k]) => (
-                <td key={k}>
-                  {k === 'participant_id' ? (
-                    participantName(r[k])
-                  ) : k === 'role' && page === 'managers' ? (
-                    <span
-                      className={
-                        'role-badge ' +
-                        (r[k] === '선임 매니저' ? 'senior' : 'junior')
-                      }
-                    >
-                      {r[k] || '매니저'}
-                    </span>
-                  ) : k === 'content' || k === 'memo' ? (
-                    <span className="truncate">{r[k] || '-'}</span>
-                  ) : (
-                    <span className={k === 'status' ? 'status-text' : ''}>{r[k] || '-'}</span>
-                  )}
+                <td key={k} style={centerCell}>
+                  {k === 'participant_id' ? participantName(r[k]) : r[k] || '-'}
                 </td>
               ))}
-              <td>
-                <div className="row-actions">
-                  <button onClick={() => onEdit(r)}>수정</button>
-                  <button className="danger" onClick={() => onDelete(r.id)}>
+              <td style={editColStyle}>
+                <div className="row-actions" style={{ justifyContent: 'center' }}>
+                  <button type="button" onClick={() => onEdit(r)}>
+                    수정
+                  </button>
+                  <button type="button" className="danger" onClick={() => onDelete(r.id)}>
                     삭제
                   </button>
                 </div>
@@ -4782,7 +5029,6 @@ function DataTable({
     </div>
   );
 }
-
 function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
   const [viewMode, setViewMode] = useState('month'); // 'month' | 'week' | 'list'
   const [includeWeekends, setIncludeWeekends] = useState(false);
