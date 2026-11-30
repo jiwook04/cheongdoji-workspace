@@ -65,22 +65,22 @@ const LINKAGE_PROGRAM_PRESETS = [
 const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
 
 const COHORT_EXACT_PALETTE = {
-  '1기': { bg: '#f1f5f9', text: '#334155', border: '#cbd5e1' },
-  '2기': { bg: '#eef2f6', text: '#3b4d61', border: '#c5d1de' },
-  '3기': { bg: '#f3f1ec', text: '#575042', border: '#dcd5c7' },
-  '4기': { bg: '#f2eff4', text: '#4f4659', border: '#d6cedf' },
-  '5기': { bg: '#eef3f4', text: '#355259', border: '#c4d5d9' },
-  '6기': { bg: '#f4f2ec', text: '#5c533c', border: '#dfd8c3' },
-  '7기': { bg: '#f0f1f6', text: '#424963', border: '#cdd3e3' }
+  '1기': { bg: '#dbeafe', text: '#1e40af', border: '#60a5fa' },
+  '2기': { bg: '#ccfbf1', text: '#115e59', border: '#2dd4bf' },
+  '3기': { bg: '#fef3c7', text: '#92400e', border: '#f59e0b' },
+  '4기': { bg: '#ede9fe', text: '#5b21b6', border: '#a78bfa' },
+  '5기': { bg: '#fce7f3', text: '#9d174d', border: '#f472b6' },
+  '6기': { bg: '#e0e7ff', text: '#3730a3', border: '#818cf8' },
+  '7기': { bg: '#dcfce7', text: '#166534', border: '#4ade80' }
 };
 
 const COHORT_PALETTE = Object.values(COHORT_EXACT_PALETTE);
 
 const PROGRAM_PALETTE = {
-  '국민취업지원제도': { bg: '#eef2f7', text: '#334e68', border: '#bcccdc' },
-  '미래내일 일경험': { bg: '#edf4f0', text: '#2f5241', border: '#bfd4c8' },
-  '직업훈련': { bg: '#f5f1e8', text: '#5c4b2e', border: '#ded4be' },
-  '구직자 도약 패키지': { bg: '#f1eff6', text: '#473f63', border: '#cfc9e0' }
+  '국민취업지원제도': { bg: '#dbeafe', text: '#1d4ed8', border: '#60a5fa' },
+  '미래내일 일경험': { bg: '#d1fae5', text: '#047857', border: '#34d399' },
+  '직업훈련': { bg: '#fef3c7', text: '#b45309', border: '#fbbf24' },
+  '구직자 도약 패키지': { bg: '#ede9fe', text: '#6d28d9', border: '#a78bfa' }
 };
 
 const TYPE_ORDER_SHORT_FIRST = { '단기': 1, '중기': 2, '장기': 3 };
@@ -268,16 +268,16 @@ const PARTICIPANT_STATUS_OPTIONS = ['참여중', '수료', '중도탈락', '대�
 const PARTICIPANT_YEAR_OPTIONS = ['2026', '2027', '2028'];
 
 const PARTICIPANT_TYPE_PALETTE = {
-  '단기': { bg: '#eef3f7', text: '#36536b', border: '#c3d3e0' },
-  '중기': { bg: '#f5f0e6', text: '#614e2a', border: '#dfd3bc' },
-  '장기': { bg: '#f1eef5', text: '#4b3f5e', border: '#d1c8de' }
+  '단기': { bg: '#dbeafe', text: '#1e40af', border: '#60a5fa' },
+  '중기': { bg: '#fef3c7', text: '#92400e', border: '#f59e0b' },
+  '장기': { bg: '#ede9fe', text: '#5b21b6', border: '#a78bfa' }
 };
 
 const PARTICIPANT_STATUS_PALETTE = {
-  '참여중': { bg: '#edf4ef', text: '#2f573c', border: '#bdd4c4' },
-  '수료': { bg: '#eef2f6', text: '#364f6b', border: '#c4d0de' },
-  '중도탈락': { bg: '#f6eded', text: '#693838', border: '#dec4c4' },
-  '대기': { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' }
+  '참여중': { bg: '#dcfce7', text: '#166534', border: '#4ade80' },
+  '수료': { bg: '#e0f2fe', text: '#075985', border: '#38bdf8' },
+  '중도탈락': { bg: '#fee2e2', text: '#991b1b', border: '#f87171' },
+  '대기': { bg: '#f1f5f9', text: '#334155', border: '#94a3b8' }
 };
 
 const getParticipantTypeStyle = (typeVal) =>
@@ -1435,6 +1435,121 @@ function App() {
     setSelectedIds(allChecked ? [] : ids);
   };
 
+  const handleBulkSyncLinkageFromParticipants = async () => {
+    if (!supabase || !currentUserId) {
+      setError('로그인 정보가 확인되지 않아 일괄 연동을 진행할 수 없습니다.');
+      return;
+    }
+    const participantsList = rows.participants || [];
+    if (!participantsList.length) {
+      setError('참여자 관리에 등록된 참여자가 없습니다.');
+      return;
+    }
+
+    const existingNames = new Set(
+      (rows.consultations || []).map((c) =>
+        String(parseLinkageMeta(c).participant_name || resolveParticipantName(c) || '')
+          .trim()
+          .toLowerCase()
+      )
+    );
+
+    const actorName = session?.user?.user_metadata?.full_name || '담당자';
+    const toInsert = participantsList
+      .filter((p) => {
+        const cleanName = String(p.name || '').trim().toLowerCase();
+        return cleanName && !existingNames.has(cleanName);
+      })
+      .map((p) => {
+        const pMeta = parseParticipantMeta(p);
+        return buildLinkagePayload(
+          {
+            participant_id: p.id,
+            participant_name: p.name,
+            cohort: p.cohort || '1기',
+            program_type: pMeta.program_type || '단기',
+            program: LINKAGE_PROGRAM_PRESETS[0],
+            doc_status: '서류 제출전',
+            completed: false,
+            note: ''
+          },
+          actorName,
+          currentUserId
+        );
+      });
+
+    if (!toInsert.length) {
+      setError('새로 등록할 참여자가 없습니다. (이미 모두 사후연계에 등록되어 있습니다.)');
+      return;
+    }
+
+    const { error: insErr } = await supabase.from('consultations').insert(toInsert);
+    if (insErr) {
+      setError(insErr.message);
+      return;
+    }
+    setError('');
+    await load(currentUserId);
+  };
+
+  const handleBulkSyncFollowupFromParticipants = async () => {
+    if (!supabase || !currentUserId) {
+      setError('로그인 정보가 확인되지 않아 일괄 연동을 진행할 수 없습니다.');
+      return;
+    }
+    const participantsList = rows.participants || [];
+    if (!participantsList.length) {
+      setError('참여자 관리에 등록된 참여자가 없습니다.');
+      return;
+    }
+
+    const existingNames = new Set(
+      (rows.followups || []).map((f) =>
+        String(parseFollowupDates(f).participant_name || resolveParticipantName(f) || '')
+          .trim()
+          .toLowerCase()
+      )
+    );
+
+    const actorName = session?.user?.user_metadata?.full_name || '담당자';
+    const toInsert = participantsList
+      .filter((p) => {
+        const cleanName = String(p.name || '').trim().toLowerCase();
+        return cleanName && !existingNames.has(cleanName);
+      })
+      .map((p) => {
+        const pMeta = parseParticipantMeta(p);
+        return buildFollowupPayload(
+          {
+            participant_id: p.id,
+            participant_name: p.name,
+            cohort: p.cohort || '1기',
+            program_type: pMeta.program_type || '단기',
+            program: '',
+            round1_date: '',
+            round2_date: '',
+            round3_date: '',
+            note: ''
+          },
+          actorName,
+          currentUserId
+        );
+      });
+
+    if (!toInsert.length) {
+      setError('새로 등록할 참여자가 없습니다. (이미 모두 사후관리에 등록되어 있습니다.)');
+      return;
+    }
+
+    const { error: insErr } = await supabase.from('followups').insert(toInsert);
+    if (insErr) {
+      setError(insErr.message);
+      return;
+    }
+    setError('');
+    await load(currentUserId);
+  };
+
   const handleBulkDeleteRows = async () => {
     if (!supabase || !selectedIds.length) return;
     const table = tableByPage[page];
@@ -1472,8 +1587,15 @@ function App() {
   };
 
   const applyParticipantBatchSort = (nextRules) => {
-    setParticipantBatchSort(nextRules);
-    const hasAny = Object.values(nextRules).some((v) => v && v !== 'none');
+    const normalized = {
+      name: nextRules?.name || 'none',
+      cohort: nextRules?.cohort || 'none',
+      program_type: nextRules?.program_type || 'none',
+      status: nextRules?.status || 'none',
+      year: nextRules?.year || 'none'
+    };
+    setParticipantBatchSort(normalized);
+    const hasAny = Object.values(normalized).some((v) => v && v !== 'none');
     setParticipantBatchSortActive(hasAny);
   };
 
@@ -2033,16 +2155,51 @@ function App() {
                     <Plus size={17} /> {registerButtonLabel}
                   </button>
 
+                  {page === 'consultations' && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={handleBulkSyncLinkageFromParticipants}
+                    >
+                      참여자 DB 일괄 연동
+                    </button>
+                  )}
+
+                  {page === 'followups' && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={handleBulkSyncFollowupFromParticipants}
+                    >
+                      참여자 DB 일괄 연동
+                    </button>
+                  )}
+
                   {supportsBatchSortPage && (
                     <button
                       type="button"
                       className={batchSortOpen[page] ? 'primary' : 'secondary'}
-                      onClick={() =>
+                      onClick={() => {
+                        const nextOpen = !batchSortOpen[page];
                         setBatchSortOpen((prev) => ({
                           ...prev,
-                          [page]: !prev[page]
-                        }))
-                      }
+                          [page]: nextOpen
+                        }));
+                        if (nextOpen && page === 'participants' && !participantBatchSortActive) {
+                          const allNone = Object.values(participantBatchSort).every((v) => !v || v === 'none');
+                          if (allNone) {
+                            const defaultBatch = {
+                              name: 'asc',
+                              cohort: 'asc',
+                              program_type: 'none',
+                              status: 'none',
+                              year: 'none'
+                            };
+                            setParticipantBatchSort(defaultBatch);
+                            setParticipantBatchSortActive(true);
+                          }
+                        }
+                      }}
                     >
                       <ArrowUpDown size={16} /> 열 일괄 정렬
                     </button>
@@ -4952,6 +5109,21 @@ function DataTable({
                       className={
                         'role-badge ' +
                         (r.role === '선임 매니저' ? 'senior' : 'junior')
+                      }
+                      style={
+                        r.role === '선임 매니저'
+                          ? {
+                              backgroundColor: '#fef3c7',
+                              color: '#92400e',
+                              border: '1px solid #f59e0b',
+                              fontWeight: 700
+                            }
+                          : {
+                              backgroundColor: '#e0f2fe',
+                              color: '#075985',
+                              border: '1px solid #38bdf8',
+                              fontWeight: 600
+                            }
                       }
                     >
                       {r.role || '매니저'}
