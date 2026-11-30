@@ -2641,3 +2641,374 @@ tbody tr:hover {
   margin-left: auto;
   margin-right: auto;
 }
+
+
+/* === 참여자 관리 신규 대시보드 레이아웃 & 4색 요약 카드 === */
+.pm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+  margin-bottom: 18px;
+}
+
+.pm-kpi-card {
+  border-radius: 14px;
+  padding: 18px 20px;
+  min-height: 118px;
+  border: 1px solid #e5ebf0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pm-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(28, 48, 64, 0.06);
+}
+
+.pm-kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pm-kpi-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.pm-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pm-kpi-body {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.pm-kpi-number {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.6px;
+}
+
+.pm-kpi-number small {
+  font-size: 14px;
+  font-weight: 600;
+  margin-left: 3px;
+}
+
+.pm-kpi-placeholder {
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+/* 4색 카드 톤 (파랑 / 빨강 / 초록 / 노랑) */
+.pm-kpi-card.tone-blue {
+  background: linear-gradient(135deg, #f2f7ff 0%, #e7f0fe 100%);
+  border-color: #c8dcfa;
+  color: #1d4ed8;
+}
+.pm-kpi-card.tone-blue .pm-kpi-icon {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.pm-kpi-card.tone-red {
+  background: linear-gradient(135deg, #fff5f5 0%, #fee8e8 100%);
+  border-color: #f9caca;
+  color: #b91c1c;
+}
+.pm-kpi-card.tone-red .pm-kpi-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.pm-kpi-card.tone-green {
+  background: linear-gradient(135deg, #f2fbf6 0%, #e3f6ec 100%);
+  border-color: #bfe8d1;
+  color: #15803d;
+}
+.pm-kpi-card.tone-green .pm-kpi-icon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+.pm-kpi-card.tone-yellow {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #f8dfa0;
+  color: #b45309;
+}
+.pm-kpi-card.tone-yellow .pm-kpi-icon {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+/* CRM 열별 필터 바 & 프로필 상세 스타일 */
+.crm-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #ffffff;
+  border: 1px solid #e8edf0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.crm-filter-bar .search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 300px;
+}
+
+.crm-filter-select {
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #dfe6e9;
+  background: #f8fafb;
+  color: #344b59;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.crm-filter-select:hover {
+  background: #f1f5f8;
+}
+
+.crm-filter-select:focus {
+  border-color: #8ca6b5;
+  background: #ffffff;
+}
+
+.profile-open-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #eef3f6;
+  color: #29485b;
+  border: 1px solid #d4dfe6;
+  border-radius: 7px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.profile-open-btn:hover,
+.profile-open-btn.is-viewing {
+  background: #29485b;
+  border-color: #29485b;
+  color: #ffffff;
+}
+
+.profile-history-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.profile-history-card {
+  border: 1px solid #e6ecf0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #ffffff;
+}
+
+.profile-history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #243b4a;
+  margin-bottom: 6px;
+}
+
+.profile-history-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #4d606c;
+  white-space: pre-wrap;
+}
+
+.clickable-row {
+  cursor: pointer;
+}
+
+.clickable-row:hover td {
+  background: #f8fafc;
+}
+
+.active-row td {
+  background: #f2f6f9 !important;
+}
+
+/* 좌측 테이블 + 우측 상세 패널 2단 분할 */
+.pm-split-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.pm-split-workspace.has-inspector {
+  grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr);
+}
+
+.pm-table-box table {
+  min-width: 520px;
+}
+
+.pm-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-top: 1px solid #edf1f4;
+  background: #fafbfc;
+  font-size: 13px;
+  color: #6b7c87;
+}
+
+/* 우측 상세 정보 패널 */
+.pm-inspector-panel {
+  position: sticky;
+  top: 84px;
+  padding: 20px;
+}
+
+.pm-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #edf1f4;
+}
+
+.pm-inspector-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pm-inspector-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #e3edf5;
+  color: #29485b;
+  font-size: 19px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.pm-inspector-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pm-inspector-title-row h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #1e3545;
+}
+
+.pm-inspector-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid #e6ecf0;
+  margin: 12px 0 16px;
+  overflow-x: auto;
+}
+
+.pm-tab-btn {
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #778894;
+  border-bottom: 2px solid transparent;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pm-tab-btn:hover {
+  color: #29485b;
+}
+
+.pm-tab-btn.active {
+  color: #29485b;
+  border-bottom-color: #29485b;
+}
+
+.pm-info-section {
+  margin-bottom: 18px;
+}
+
+.pm-info-section:last-child {
+  margin-bottom: 0;
+}
+
+.pm-info-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #243b4a;
+}
+
+@media (max-width: 1100px) {
+  .pm-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pm-split-workspace.has-inspector {
+    grid-template-columns: 1fr;
+  }
+  .pm-inspector-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 680px) {
+  .pm-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .crm-filter-bar .search {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+  .crm-filter-select {
+    flex: 1 1 calc(50% - 4px);
+  }
+}

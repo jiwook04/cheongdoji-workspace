@@ -28,7 +28,12 @@ import {
   Trash2,
   ArrowUpDown,
   LogOut,
-  Pencil
+  Pencil,
+  FileText,
+  Clock,
+  CheckCircle2,
+  Sparkles,
+  Award
 } from 'lucide-react';
 import AuthScreen from './AuthScreen';
 
@@ -2399,6 +2404,23 @@ function App() {
                 setPage('schedules');
                 openEdit(r);
               }}
+            />
+          ) : page === 'participants' ? (
+            <ParticipantManagementSection
+              pageTitle={pageTitle}
+              participants={rows.participants || []}
+              consultations={rows.consultations || []}
+              cohortOptions={cohortOptions}
+              onOpenNew={openNew}
+              onOpenEdit={(r) => openEdit(r, 'participants')}
+              onDeleteRow={remove}
+              onUpdateInline={updateParticipantRowInline}
+              selectMode={selectMode}
+              selectedIds={selectedIds}
+              onToggleSelectMode={toggleSelectMode}
+              onToggleSelectId={toggleSelectId}
+              onToggleSelectAllRows={toggleSelectAllRows}
+              onBulkDeleteRows={handleBulkDeleteRows}
             />
           ) : (
             <>
@@ -6662,4 +6684,591 @@ function Stats({ rows }) {
   );
 }
 
+
+function ParticipantManagementSection({
+  pageTitle,
+  participants = [],
+  consultations = [],
+  cohortOptions = [],
+  onOpenNew,
+  onOpenEdit,
+  onDeleteRow,
+  onUpdateInline,
+  selectMode,
+  selectedIds = [],
+  onToggleSelectMode,
+  onToggleSelectId,
+  onToggleSelectAllRows,
+  onBulkDeleteRows
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cohortFilter, setCohortFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [yearFilter, setYearFilter] = useState('ALL');
+  const [firstDateFilter, setFirstDateFilter] = useState('ALL');
+
+  const [selectedId, setSelectedId] = useState(() => participants[0]?.id || null);
+  const [detailTab, setDetailTab] = useState('basic');
+
+  useEffect(() => {
+    if (!participants.length) {
+      setSelectedId(null);
+      return;
+    }
+    if (selectedId && !participants.some((p) => p.id === selectedId)) {
+      setSelectedId(participants[0]?.id || null);
+    }
+  }, [participants, selectedId]);
+
+  const getFirstConsultDate = (p) => {
+    let parsedMemo = {};
+    if (p?.memo && typeof p.memo === 'string' && p.memo.trim().startsWith('{')) {
+      try {
+        parsedMemo = JSON.parse(p.memo);
+      } catch (_) {}
+    }
+    const raw =
+      p?.first_consult_date ||
+      parsedMemo.first_consult_date ||
+      (p?.created_at ? String(p.created_at).slice(0, 10) : '');
+    return normalizeDateInput(raw) || (raw ? String(raw).slice(0, 10) : '-');
+  };
+
+  const getPhone = (p) => {
+    if (p?.phone) return p.phone;
+    if (p?.memo && typeof p.memo === 'string' && p.memo.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(p.memo);
+        if (parsed.phone) return parsed.phone;
+      } catch (_) {}
+    }
+    return '-';
+  };
+
+  const filterOptions = useMemo(() => {
+    const cohorts = Array.from(
+      new Set([
+        ...(cohortOptions || []),
+        ...participants.map((p) => String(p.cohort || '').trim()).filter(Boolean)
+      ])
+    );
+    const types = Array.from(
+      new Set([
+        ...PARTICIPANT_TYPE_OPTIONS,
+        ...participants.map((p) => parseParticipantMeta(p).program_type).filter(Boolean)
+      ])
+    );
+    const years = Array.from(
+      new Set([
+        ...PARTICIPANT_YEAR_OPTIONS,
+        ...participants.map((p) => parseParticipantMeta(p).year).filter(Boolean)
+      ])
+    ).sort((a, b) => Number(b) - Number(a));
+
+    const firstDates = Array.from(
+      new Set(
+        participants
+          .map((p) => getFirstConsultDate(p))
+          .filter((d) => d && d !== '-')
+      )
+    ).sort((a, b) => b.localeCompare(a));
+
+    return { cohorts, types, years, firstDates };
+  }, [participants, cohortOptions]);
+
+  const filteredParticipants = useMemo(() => {
+    return participants.filter((p) => {
+      const meta = parseParticipantMeta(p);
+      const fDate = getFirstConsultDate(p);
+      const phone = getPhone(p);
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        [p.name, p.cohort, meta.program_type, meta.year, fDate, meta.note, phone]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q));
+
+      const matchCohort = cohortFilter === 'ALL' || String(p.cohort || '') === cohortFilter;
+      const matchType = typeFilter === 'ALL' || meta.program_type === typeFilter;
+      const matchYear = yearFilter === 'ALL' || meta.year === yearFilter;
+      const matchFirstDate = firstDateFilter === 'ALL' || fDate === firstDateFilter;
+
+      return matchSearch && matchCohort && matchType && matchYear && matchFirstDate;
+    });
+  }, [participants, searchQuery, cohortFilter, typeFilter, yearFilter, firstDateFilter]);
+
+  const selectedParticipant = useMemo(() => {
+    if (!selectedId) return null;
+    return participants.find((p) => p.id === selectedId) || null;
+  }, [participants, selectedId]);
+
+  const selectedParticipantLogs = useMemo(() => {
+    if (!selectedParticipant) return [];
+    return (consultations || []).filter((c) => {
+      if (c.participant_id && c.participant_id === selectedParticipant.id) return true;
+      const meta = parseLinkageMeta(c);
+      return (
+        String(meta.participant_name || '').trim() === String(selectedParticipant.name || '').trim()
+      );
+    });
+  }, [consultations, selectedParticipant]);
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    cohortFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    yearFilter !== 'ALL' ||
+    firstDateFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCohortFilter('ALL');
+    setTypeFilter('ALL');
+    setYearFilter('ALL');
+    setFirstDateFilter('ALL');
+  };
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">DATA MANAGEMENT</p>
+          <h1>{pageTitle}</h1>
+          <p className="muted">전체 참여자 현황 및 상세 정보를 통합 관리합니다.</p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="primary" onClick={onOpenNew}>
+            <Plus size={17} /> 참여자 등록
+          </button>
+
+          <button
+            type="button"
+            className={selectMode ? 'danger' : 'secondary'}
+            onClick={onToggleSelectMode}
+          >
+            <Trash2 size={16} /> {selectMode ? '선택 취소' : '삭제'}
+          </button>
+
+          {selectMode && selectedIds.length > 0 && (
+            <button type="button" className="danger" onClick={onBulkDeleteRows}>
+              <Trash2 size={16} /> 선택 {selectedIds.length}건 삭제
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 1. 제목 아래 4칸 (파랑 / 빨강 / 초록 / 노랑 · 세부내용 추후 추가용) */}
+      <div className="pm-kpi-grid">
+        <div className="pm-kpi-card tone-blue">
+          <div className="pm-kpi-head">
+            <span className="pm-kpi-icon">
+              <Sparkles size={18} />
+            </span>
+            <h3>수목오후반</h3>
+          </div>
+          <div className="pm-kpi-body">
+            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+          </div>
+        </div>
+
+        <div className="pm-kpi-card tone-red">
+          <div className="pm-kpi-head">
+            <span className="pm-kpi-icon">
+              <Users size={18} />
+            </span>
+            <h3>전체 참여자</h3>
+          </div>
+          <div className="pm-kpi-body">
+            <strong className="pm-kpi-number">
+              {participants.length}
+              <small>명</small>
+            </strong>
+            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+          </div>
+        </div>
+
+        <div className="pm-kpi-card tone-green">
+          <div className="pm-kpi-head">
+            <span className="pm-kpi-icon">
+              <CheckCircle2 size={18} />
+            </span>
+            <h3>밀착상담 출석률</h3>
+          </div>
+          <div className="pm-kpi-body">
+            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+          </div>
+        </div>
+
+        <div className="pm-kpi-card tone-yellow">
+          <div className="pm-kpi-head">
+            <span className="pm-kpi-icon">
+              <Award size={18} />
+            </span>
+            <h3>수료 완료</h3>
+          </div>
+          <div className="pm-kpi-body">
+            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. 열별 필터 바 (기수 / 유형 / 연도 / 최초 상담일) */}
+      <div className="crm-filter-bar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="이름, 기수, 유형, 연도, 최초 상담일 검색..."
+          />
+        </div>
+
+        <select
+          className="crm-filter-select"
+          aria-label="기수 필터"
+          value={cohortFilter}
+          onChange={(e) => setCohortFilter(e.target.value)}
+        >
+          <option value="ALL">기수 전체</option>
+          {filterOptions.cohorts.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="유형 필터"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+        >
+          <option value="ALL">유형 전체</option>
+          {filterOptions.types.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="연도 필터"
+          value={yearFilter}
+          onChange={(e) => setYearFilter(e.target.value)}
+        >
+          <option value="ALL">연도 전체</option>
+          {filterOptions.years.map((y) => (
+            <option key={y} value={y}>
+              {y}년
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="최초 상담일 필터"
+          value={firstDateFilter}
+          onChange={(e) => setFirstDateFilter(e.target.value)}
+        >
+          <option value="ALL">최초 상담일 전체</option>
+          {filterOptions.firstDates.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+
+        {hasActiveFilter && (
+          <button type="button" className="text-button" onClick={resetFilters}>
+            필터 초기화
+          </button>
+        )}
+      </div>
+
+      {/* 3. 아래 두 칸 분할: 좌측 테이블(이름·기수·유형·연도·최초 상담일·상세) + 우측 상세정보 확인 칸 */}
+      <div className={`pm-split-workspace ${selectedParticipant ? 'has-inspector' : ''}`}>
+        <div className="table-wrap grid-lined-wrap pm-table-box">
+          <table className="grid-lined-table" style={{ textAlign: 'center' }}>
+            <thead>
+              <tr>
+                {selectMode && (
+                  <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="전체 선택"
+                      checked={
+                        filteredParticipants.length > 0 &&
+                        filteredParticipants.every((p) => selectedIds.includes(p.id))
+                      }
+                      onChange={() => onToggleSelectAllRows?.(filteredParticipants)}
+                    />
+                  </th>
+                )}
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>이름</th>
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>기수</th>
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>유형</th>
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>연도</th>
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>최초 상담일</th>
+                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>상세</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredParticipants.length === 0 ? (
+                <tr>
+                  <td colSpan={selectMode ? 7 : 6} className="empty">
+                    조건에 일치하는 참여자가 없습니다.
+                  </td>
+                </tr>
+              ) : (
+                filteredParticipants.map((p) => {
+                  const meta = parseParticipantMeta(p);
+                  const fDate = getFirstConsultDate(p);
+                  const cohortSt = getCohortStyle(p.cohort);
+                  const typeSt = getParticipantTypeStyle(meta.program_type);
+                  const isViewing = selectedParticipant?.id === p.id;
+                  const isChecked = selectedIds.includes(p.id);
+
+                  return (
+                    <tr
+                      key={p.id}
+                      className={`clickable-row ${isViewing ? 'active-row' : ''} ${
+                        isChecked ? 'selected-row' : ''
+                      }`}
+                      onClick={() => setSelectedId(p.id)}
+                    >
+                      {selectMode && (
+                        <td
+                          style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`${p.name} 선택`}
+                            checked={isChecked}
+                            onChange={() => onToggleSelectId?.(p.id)}
+                          />
+                        </td>
+                      )}
+                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                        <b>{p.name || '-'}</b>
+                      </td>
+                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                        <span
+                          className="type-color-badge"
+                          style={{
+                            backgroundColor: cohortSt.bg,
+                            color: cohortSt.text,
+                            borderColor: cohortSt.border
+                          }}
+                        >
+                          {p.cohort || '-'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                        <span
+                          className="type-color-badge"
+                          style={{
+                            backgroundColor: typeSt.bg,
+                            color: typeSt.text,
+                            borderColor: typeSt.border
+                          }}
+                        >
+                          {meta.program_type || '-'}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                        {meta.year ? `${meta.year}년` : '-'}
+                      </td>
+                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>{fDate}</td>
+                      <td
+                        style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className={`profile-open-btn ${isViewing ? 'is-viewing' : ''}`}
+                          onClick={() => {
+                            setSelectedId(p.id);
+                            setDetailTab('basic');
+                          }}
+                        >
+                          보기
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+          <div className="pm-table-footer">
+            <span>
+              총 <b>{filteredParticipants.length}</b>명 표시 (전체 {participants.length}명)
+            </span>
+          </div>
+        </div>
+
+        {/* 우측 상세정보 확인 칸 */}
+        {selectedParticipant && (
+          <aside className="panel pm-inspector-panel">
+            <div className="pm-inspector-head">
+              <div className="pm-inspector-profile">
+                <div className="pm-inspector-avatar">
+                  {selectedParticipant.name?.slice(0, 1) || '참'}
+                </div>
+                <div>
+                  <div className="pm-inspector-title-row">
+                    <h2>{selectedParticipant.name}</h2>
+                    {selectedParticipant.cohort && (
+                      <span
+                        className="type-color-badge"
+                        style={{
+                          backgroundColor: getCohortStyle(selectedParticipant.cohort).bg,
+                          color: getCohortStyle(selectedParticipant.cohort).text,
+                          borderColor: getCohortStyle(selectedParticipant.cohort).border
+                        }}
+                      >
+                        {selectedParticipant.cohort}
+                      </span>
+                    )}
+                    <span
+                      className="type-color-badge"
+                      style={{
+                        backgroundColor: getParticipantStatusStyle(selectedParticipant.status).bg,
+                        color: getParticipantStatusStyle(selectedParticipant.status).text,
+                        borderColor: getParticipantStatusStyle(selectedParticipant.status).border
+                      }}
+                    >
+                      {normalizeParticipantStatus(selectedParticipant.status)}
+                    </span>
+                  </div>
+                  <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
+                    {parseParticipantMeta(selectedParticipant).year}년 ·{' '}
+                    {parseParticipantMeta(selectedParticipant).program_type}
+                  </p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                  onClick={() => onOpenEdit?.(selectedParticipant, 'participants')}
+                >
+                  수정
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="상세 패널 닫기"
+                  onClick={() => setSelectedId(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div className="pm-inspector-tabs">
+              {[
+                { key: 'basic', label: '기본정보' },
+                { key: 'history', label: '연계·상담 이력' },
+                { key: 'note', label: '특이사항' }
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  className={`pm-tab-btn ${detailTab === t.key ? 'active' : ''}`}
+                  onClick={() => setDetailTab(t.key)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="pm-inspector-body">
+              {detailTab === 'basic' && (
+                <div className="pm-info-section">
+                  <h4>
+                    <FileText size={15} /> 기본정보
+                  </h4>
+                  <div className="summary-line">
+                    <span>이름</span>
+                    <b>{selectedParticipant.name || '-'}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>기수 / 유형</span>
+                    <b>
+                      {selectedParticipant.cohort || '-'} /{' '}
+                      {parseParticipantMeta(selectedParticipant).program_type || '-'}
+                    </b>
+                  </div>
+                  <div className="summary-line">
+                    <span>연도</span>
+                    <b>{parseParticipantMeta(selectedParticipant).year || '-'}년</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>최초 상담일</span>
+                    <b>{getFirstConsultDate(selectedParticipant)}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>참여 상태</span>
+                    <b>{normalizeParticipantStatus(selectedParticipant.status)}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>연락처</span>
+                    <b>{getPhone(selectedParticipant)}</b>
+                  </div>
+                </div>
+              )}
+
+              {detailTab === 'history' && (
+                <div className="pm-info-section">
+                  <h4>
+                    <Clock size={15} /> 연계·상담 이력 ({selectedParticipantLogs.length}건)
+                  </h4>
+                  {selectedParticipantLogs.length === 0 ? (
+                    <Empty text="연결된 사후연계·상담 기록이 없습니다." />
+                  ) : (
+                    <div className="profile-history-stack">
+                      {selectedParticipantLogs.map((log, idx) => {
+                        const lm = parseLinkageMeta(log);
+                        return (
+                          <div key={log.id || idx} className="profile-history-card">
+                            <div className="profile-history-head">
+                              <span>{log.consulted_at || '-'}</span>
+                              <span className="pill">{lm.program || '없음'}</span>
+                            </div>
+                            <p>{lm.note || '메모 없음'}</p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {detailTab === 'note' && (
+                <div className="pm-info-section">
+                  <h4>특이사항 메모</h4>
+                  <div className="profile-history-card">
+                    <p>
+                      {parseParticipantMeta(selectedParticipant).note ||
+                        '등록된 특이사항이 없습니다.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+    </>
+  );
+}
+
 export default App;
+
