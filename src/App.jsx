@@ -3529,35 +3529,44 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
               </div>
 
               <div className="followup-summary-stack">
-                <div className="followup-metrics-row">
-                  <div className="metric-box primary-metric">
-                    <span className="metric-label">누적 참여 인원</span>
+                <div className="followup-metrics-grid-3">
+                  <div className="metric-box tone-current">
+                    <span className="metric-label">현재까지 참여인원</span>
                     <div className="metric-value">
-                      {totalFollowupParticipants}
+                      {elapsedFollowupHeadcount}
                       <small>명</small>
                     </div>
                     <p className="metric-note">
-                      {scheduleFollowupHeadcount > 0
-                        ? `사후관리 일정 ${completedFollowupCount}건 합산 인원`
-                        : '사후관리 참여 기록 기준 인원'}
+                      현재 시각 이전 일정 {elapsedFollowupCount}건 합산
                     </p>
                   </div>
 
-                  <div className="metric-box">
-                    <span className="metric-label">남은 활동 수</span>
+                  <div className="metric-box tone-remaining-people">
+                    <span className="metric-label">남은 참여인원</span>
                     <div className="metric-value">
-                      {remainingFollowups}
+                      {remainingFollowupHeadcount}
+                      <small>명</small>
+                    </div>
+                    <p className="metric-note">
+                      예정 일정 {remainingFollowupSchedules.length}건 기준
+                    </p>
+                  </div>
+
+                  <div className="metric-box tone-remaining-tasks">
+                    <span className="metric-label">남은 활동수</span>
+                    <div className="metric-value">
+                      {remainingFollowupCount}
                       <small>건</small>
                     </div>
                     <p className="metric-note">
-                      목표 {targetFollowups}건 중 {completedFollowupCount}건 진행
+                      목표 {targetFollowups}건 중 {elapsedFollowupCount}건 경과
                     </p>
                   </div>
                 </div>
 
                 <div className="followup-progress-box">
                   <div className="followup-progress-head">
-                    <span>목표 대비 진행률</span>
+                    <span>목표 대비 진행률 (현재 기준)</span>
                     <b>{progressPercent}%</b>
                   </div>
                   <div className="followup-progress-track">
@@ -3567,7 +3576,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
                     />
                   </div>
                   <div className="followup-progress-foot">
-                    <span>진행 {completedFollowupCount}건</span>
+                    <span>현재까지 진행 {elapsedFollowupCount}건</span>
                     <span>목표 {targetFollowups}건</span>
                   </div>
                 </div>
