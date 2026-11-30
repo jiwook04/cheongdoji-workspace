@@ -104,32 +104,32 @@ const getProgramStyle = (program) => {
 
 const CATEGORY_STYLES = {
   '프로그램': {
-    bg: '#eef4ff',
-    border: '#60a5fa',
-    text: '#1d4ed8',
-    badgeBg: '#dbeafe',
-    badgeText: '#1e40af'
+    bg: '#e2ecfc',
+    border: '#3b82f6',
+    text: '#1e3a8a',
+    badgeBg: '#c7daf9',
+    badgeText: '#1e3a8a'
   },
   '사후관리': {
-    bg: '#ecfdf5',
-    border: '#34d399',
-    text: '#047857',
-    badgeBg: '#d1fae5',
-    badgeText: '#065f46'
+    bg: '#daf3e8',
+    border: '#10b981',
+    text: '#064e3b',
+    badgeBg: '#b7e7d2',
+    badgeText: '#064e3b'
   },
   '행사': {
-    bg: '#fff7ed',
-    border: '#fb923c',
-    text: '#c2410c',
-    badgeBg: '#ffedd5',
-    badgeText: '#9a3412'
+    bg: '#fae5d3',
+    border: '#ea580c',
+    text: '#7c2d12',
+    badgeBg: '#f6cfa9',
+    badgeText: '#7c2d12'
   },
   '기타': {
-    bg: '#f3f4f6',
-    border: '#9ca3af',
-    text: '#374151',
-    badgeBg: '#e5e7eb',
-    badgeText: '#1f2937'
+    bg: '#e5e7eb',
+    border: '#6b7280',
+    text: '#1f2937',
+    badgeBg: '#d1d5db',
+    badgeText: '#111827'
   }
 };
 
@@ -141,6 +141,88 @@ const HALF_HOUR_TIMES = Array.from({ length: 48 }, (_, idx) => {
   const m = idx % 2 === 0 ? '00' : '30';
   return `${h}:${m}`;
 });
+
+const KR_HOLIDAYS = {
+  // 2026년 공휴일
+  '2026-01-01': '신정',
+  '2026-02-16': '설날 연휴',
+  '2026-02-17': '설날',
+  '2026-02-18': '설날 연휴',
+  '2026-03-01': '3·1절',
+  '2026-03-02': '대체공휴일',
+  '2026-05-01': '노동절',
+  '2026-05-05': '어린이날',
+  '2026-05-24': '부처님오신날',
+  '2026-05-25': '대체공휴일',
+  '2026-06-03': '지방선거일',
+  '2026-06-06': '현충일',
+  '2026-07-17': '제헌절',
+  '2026-08-15': '광복절',
+  '2026-08-17': '대체공휴일',
+  '2026-09-24': '추석 연휴',
+  '2026-09-25': '추석',
+  '2026-09-26': '추석 연휴',
+  '2026-10-03': '개천절',
+  '2026-10-05': '대체공휴일',
+  '2026-10-09': '한글날',
+  '2026-12-25': '성탄절',
+
+  // 2027년 공휴일
+  '2027-01-01': '신정',
+  '2027-02-06': '설날 연휴',
+  '2027-02-07': '설날',
+  '2027-02-08': '설날 연휴',
+  '2027-02-09': '대체공휴일',
+  '2027-03-01': '3·1절',
+  '2027-05-01': '노동절',
+  '2027-05-03': '대체공휴일',
+  '2027-05-05': '어린이날',
+  '2027-05-13': '부처님오신날',
+  '2027-06-06': '현충일',
+  '2027-07-17': '제헌절',
+  '2027-07-19': '대체공휴일',
+  '2027-08-15': '광복절',
+  '2027-08-16': '대체공휴일',
+  '2027-09-14': '추석 연휴',
+  '2027-09-15': '추석',
+  '2027-09-16': '추석 연휴',
+  '2027-10-03': '개천절',
+  '2027-10-04': '대체공휴일',
+  '2027-10-09': '한글날',
+  '2027-10-11': '대체공휴일',
+  '2027-12-25': '성탄절',
+  '2027-12-27': '대체공휴일'
+};
+
+const getHolidayName = (dateStr) => KR_HOLIDAYS[dateStr] || '';
+
+const parseScheduleStartDate = (schedule, fallbackDateStr = '') => {
+  const raw = schedule?.start_at;
+  if (!raw) {
+    if (!fallbackDateStr) return null;
+    const [y, m, d] = fallbackDateStr.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
+  const s = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d, 0, 0, 0, 0);
+  }
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (match) {
+    return new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      0,
+      0
+    );
+  }
+  const parsed = new Date(s);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
 
 const snapToHalfHour = (timeStr) => {
   if (!timeStr || !/^\d{2}:\d{2}$/.test(timeStr)) return '09:00';
@@ -3138,23 +3220,36 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
     })
     .sort((a, b) => String(a.start_at || '').localeCompare(String(b.start_at || '')));
 
+  const nowDate = new Date();
   const kw = (dashConfig.followup_schedule_keyword || '사후관리').trim();
   const followupSchedules = rows.schedules.filter(
     (s) => s.category === kw || (s.title && s.title.includes(kw))
   );
-  const scheduleFollowupHeadcount = followupSchedules.reduce(
+
+  const elapsedFollowupSchedules = followupSchedules.filter((s) => {
+    const startDt = parseScheduleStartDate(s, s.start_at?.slice(0, 10));
+    return startDt ? startDt <= nowDate : false;
+  });
+
+  const remainingFollowupSchedules = followupSchedules.filter((s) => {
+    const startDt = parseScheduleStartDate(s, s.start_at?.slice(0, 10));
+    return startDt ? startDt > nowDate : true;
+  });
+
+  const elapsedFollowupHeadcount = elapsedFollowupSchedules.reduce(
     (sum, s) => sum + (Number(s.expected_count) || 0),
     0
   );
-  const completedFollowupRecords = rows.followups.filter((f) => f.status === '참여').length;
-  const totalFollowupParticipants =
-    scheduleFollowupHeadcount > 0 ? scheduleFollowupHeadcount : completedFollowupRecords;
+  const remainingFollowupHeadcount = remainingFollowupSchedules.reduce(
+    (sum, s) => sum + (Number(s.expected_count) || 0),
+    0
+  );
 
   const targetFollowups = Math.max(Number(dashConfig.followup_target) || 0, 0);
-  const completedFollowupCount = followupSchedules.length;
-  const remainingFollowups = Math.max(targetFollowups - completedFollowupCount, 0);
+  const elapsedFollowupCount = elapsedFollowupSchedules.length;
+  const remainingFollowupCount = Math.max(targetFollowups - elapsedFollowupCount, 0);
   const progressPercent = targetFollowups
-    ? Math.min(100, Math.round((completedFollowupCount / targetFollowups) * 100))
+    ? Math.min(100, Math.round((elapsedFollowupCount / targetFollowups) * 100))
     : 0;
 
   const activeRecruit = dashConfig.recruit_cohorts?.[selectedCohort] || { short: '', mid: '', long: '' };
@@ -3211,49 +3306,71 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
       ) : (
         <>
           {/* 공지사항: 공지 유형·제목·본문 위계 및 고정/일반 구분 */}
-          <section className="panel dash-card">
-            <div className="panel-head dash-card-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="section-icon-box">
-                  <Megaphone size={16} />
-                </span>
+<section className="panel dash-card">
+              <div className="panel-head dash-card-head">
                 <div>
-                  <h2>공지사항 및 주요 전달사항</h2>
-                  <p>고정 공지 우선 표시 · 일반 공지 목록 스크롤 영역</p>
+                  <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
+                  <p>현재 시각 기준 참여인원·남은 인원·남은 활동수 및 진행률</p>
+                </div>
+                <button className="text-button" onClick={() => onNavigate('schedules')}>
+                  일정 등록 →
+                </button>
+              </div>
+
+              <div className="followup-summary-stack">
+                <div className="followup-metrics-grid-3">
+                  <div className="metric-box tone-current">
+                    <span className="metric-label">현재까지 참여인원</span>
+                    <div className="metric-value">
+                      {elapsedFollowupHeadcount}
+                      <small>명</small>
+                    </div>
+                    <p className="metric-note">
+                      현재 시각 이전 일정 {elapsedFollowupCount}건 합산
+                    </p>
+                  </div>
+
+                  <div className="metric-box tone-remaining-people">
+                    <span className="metric-label">남은 참여인원</span>
+                    <div className="metric-value">
+                      {remainingFollowupHeadcount}
+                      <small>명</small>
+                    </div>
+                    <p className="metric-note">
+                      예정 일정 {remainingFollowupSchedules.length}건 기준
+                    </p>
+                  </div>
+
+                  <div className="metric-box tone-remaining-tasks">
+                    <span className="metric-label">남은 활동수</span>
+                    <div className="metric-value">
+                      {remainingFollowupCount}
+                      <small>건</small>
+                    </div>
+                    <p className="metric-note">
+                      목표 {targetFollowups}건 중 {elapsedFollowupCount}건 경과
+                    </p>
+                  </div>
+                </div>
+
+                <div className="followup-progress-box">
+                  <div className="followup-progress-head">
+                    <span>목표 대비 진행률 (현재 기준)</span>
+                    <b>{progressPercent}%</b>
+                  </div>
+                  <div className="followup-progress-track">
+                    <div
+                      className="followup-progress-fill"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <div className="followup-progress-foot">
+                    <span>현재까지 진행 {elapsedFollowupCount}건</span>
+                    <span>목표 {targetFollowups}건</span>
+                  </div>
                 </div>
               </div>
-              <button className="text-button" onClick={() => setDashTab('edit')}>
-                순서·고정 수정 →
-              </button>
-            </div>
-
-            {sortedNotices.length ? (
-              <div className="notice-feed-list">
-                {sortedNotices.map((n, i) => (
-                  <div
-                    className={'notice-row-item ' + (n.pinned ? 'is-pinned' : 'is-normal')}
-                    key={n.id || i}
-                  >
-                    <div className="notice-row-main">
-                      <div className="notice-row-header">
-                        {n.pinned ? (
-                          <span className="notice-pinned-badge">
-                            <Pin size={12} /> 고정 공지
-                          </span>
-                        ) : (
-                          <span className="notice-normal-badge">일반 공지</span>
-                        )}
-                        <span className="notice-row-title">{n.title || '공지사항'}</span>
-                      </div>
-                      <div className="notice-row-content">{n.content || '-'}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Empty text="등록된 공지사항이 없습니다." />
-            )}
-          </section>
+            </section>
 
           {/* 오늘의 일정 & 이번 주 주요 일정 */}
           <div className="dashboard-grid">
@@ -4292,6 +4409,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
               const isValidDay = Boolean(cell.dateStr);
               const events = isValidDay ? getDaySchedules(cell.dateStr) : [];
               const isTodayCell = isValidDay && cell.dateStr === today;
+              const holidayName = isValidDay ? getHolidayName(cell.dateStr) : '';
               const hasMore = events.length > 2;
               const visibleEvents = hasMore ? events.slice(0, 2) : events;
               const remainCount = events.length - visibleEvents.length;
@@ -4300,6 +4418,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                 'calendar-cell',
                 !includeWeekends ? 'weekday-large-cell' : '',
                 !isValidDay || !cell.inMonth ? 'outside' : '',
+                holidayName ? 'is-holiday-cell' : '',
                 isValidDay ? 'clickable-cell' : ''
               ]
                 .filter(Boolean)
@@ -4319,9 +4438,20 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                   }}
                 >
                   <div className="calendar-cell-top">
-                    <span className={'day-number ' + (isTodayCell ? 'today' : '')}>
-                      {isValidDay ? cell.dayNum : ''}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        className={
+                          'day-number ' +
+                          (isTodayCell ? 'today ' : '') +
+                          (holidayName ? 'holiday-num' : '')
+                        }
+                      >
+                        {isValidDay ? cell.dayNum : ''}
+                      </span>
+                      {holidayName && (
+                        <span className="holiday-day-badge">{holidayName}</span>
+                      )}
+                    </div>
                     {isValidDay && (
                       <button
                         type="button"

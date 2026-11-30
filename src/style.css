@@ -2418,3 +2418,69 @@ tbody tr:hover {
   max-height: 55vh;
   overflow-y: auto;
 }
+/* 대시보드 사후관리 3분할 카드 (톤 구분) */
+.followup-metrics-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .followup-metrics-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.metric-box.tone-current {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.metric-box.tone-current .metric-label {
+  color: #1d4ed8;
+}
+
+.metric-box.tone-remaining-people {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+}
+
+.metric-box.tone-remaining-people .metric-label {
+  color: #047857;
+}
+
+.metric-box.tone-remaining-tasks {
+  background: #fef3c7;
+  border-color: #fcd34d;
+}
+
+.metric-box.tone-remaining-tasks .metric-label {
+  color: #b45309;
+}
+
+/* 캘린더 공휴일 쉬는 날 칸 스타일 */
+.calendar-cell.is-holiday-cell {
+  background: #fff1f2;
+}
+
+.calendar-cell.is-holiday-cell.outside {
+  background: #fff5f6;
+  opacity: 0.78;
+}
+
+.day-number.holiday-num {
+  color: #be123c;
+  font-weight: 700;
+}
+
+.holiday-day-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  background: #ffe4e6;
+  border: 1px solid #fda4af;
+  color: #be123c;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.3;
