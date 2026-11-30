@@ -1723,83 +1723,126 @@
   width: 100%;
 }
 
-/* === 참여자 관리 CRM 확장 스타일 (기존 style.css 변수 정합) === */
+CSS
+/* === 참여자 관리 CRM 확장 스타일 (기존 style_2.css 컬러·규격 정합) === */
 .crm-filter-bar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid #e8edf0;
+  border-radius: 12px;
+  padding: 12px 14px;
   margin-bottom: 14px;
 }
 
+.crm-filter-bar .search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 300px;
+}
+
 .crm-filter-select {
-  height: var(--control-h);
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border-strong);
-  background: var(--bg-subtle);
-  color: var(--text-primary);
-  font-size: 13px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #dfe6e9;
+  background: #f8fafb;
+  color: #344b59;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.crm-filter-select:hover {
+  background: #f1f5f8;
 }
 
 .crm-filter-select:focus {
-  outline: none;
-  border-color: var(--accent);
+  border-color: #8ca6b5;
+  background: #ffffff;
 }
 
 .participant-name-link {
   border: 0;
   background: transparent;
-  color: var(--accent);
+  color: #29485b;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 14px;
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
   padding: 2px 4px;
+  border-radius: 4px;
 }
 
 .participant-name-link:hover {
-  color: var(--accent-hover);
+  color: #1c3749;
+  background: #f0f4f7;
 }
 
 .profile-open-btn {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 1px solid var(--accent-border);
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #eef3f6;
+  color: #29485b;
+  border: 1px solid #d4dfe6;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 700;
   white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .profile-open-btn:hover {
-  background: #e2e8f0;
-  color: var(--text-primary);
+  background: #29485b;
+  border-color: #29485b;
+  color: #ffffff;
 }
 
 .profile-log-form {
-  background: var(--bg-app);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.profile-log-form input,
+.profile-log-form select,
+.profile-log-form textarea {
+  border: 1px solid #dfe6e9;
+  border-radius: 7px;
+  padding: 9px 11px;
+  font-size: 14px;
+  color: #344b59;
+  background: #ffffff;
+  outline: none;
+}
+
+.profile-log-form input:focus,
+.profile-log-form select:focus,
+.profile-log-form textarea:focus {
+  border-color: #8ca6b5;
 }
 
 .profile-history-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .profile-history-card {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  padding: 10px 12px;
-  background: var(--bg-surface);
+  border: 1px solid #e6ecf0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #ffffff;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .profile-history-head {
@@ -1807,25 +1850,51 @@
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #243b4a;
+  margin-bottom: 6px;
+}
+
+.profile-history-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #4d606c;
+  white-space: pre-wrap;
 }
 
 .followup-mini-grid {
   display: flex;
   gap: 14px;
   flex-wrap: wrap;
-  padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--bg-app);
-  border: 1px solid var(--border-subtle);
-  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #e4e9ec;
+  font-size: 13.5px;
+  color: #344b59;
 }
 
 .clickable-row {
   cursor: pointer;
 }
 
+.clickable-row:hover {
+  background: #f8fafc;
+}
+
 .active-row {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  border-color: #29485b !important;
+  background: #f2f6f9 !important;
+}
+
+@media (max-width: 680px) {
+  .crm-filter-bar .search {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+  .crm-filter-select {
+    flex: 1 1 calc(50% - 4px);
+  }
 }
