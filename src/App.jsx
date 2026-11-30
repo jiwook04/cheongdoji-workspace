@@ -3930,53 +3930,249 @@ function DataTable({
 }
 
 function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
-  const year = month.getFullYear(),
-    m = month.getMonth(),
-    days = new Date(year, m + 1, 0).getDate();
+  const [viewMode, setViewMode] = useState('month'); // 'month' | 'week' | 'list'
+  const [includeWeekends, setIncludeWeekends] = useState(false);
+  const [weekAnchor, setWeekAnchor] = useState(() => {
+    const [y, m, d] = today.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  });
+  const [selectedCategory, setSelectedCategory] = useState('전체');
+  const [listQuery, setListQuery] = useState('');
+  const [sortAsc, setSortAsc] = useState(true);
+  const [dayModalDate, setDayModalDate] = useState(null);
+
+  const year = month.getFullYear();
+  const m = month.getMonth();
+  const daysInMonth = new Date(year, m + 1, 0).getDate();
   const items = rows.schedules || [];
 
   const getDateStr = (d) =>
     `${year}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-  const dayItems = (d) => {
-    const targetDate = getDateStr(d);
-    return items
+  const filteredItems = useMemo(() => {
+    return items.filter((s) => {
+      if (selectedCategory !== '전체' && (s.category || '기타') !== selectedCategory) {
+        return false;
+      }
+      if (listQuery.trim()) {
+        const q = listQuery.trim().toLowerCase();
+        const mgrs = extractScheduleManagers(s).join(' ').toLowerCase();
+        const hay = [
+          s.title || '',
+          s.category || '',
+          s.location || '',
+          s.description || '',
+          s.start_at || '',
+          mgrs
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, selectedCategory, listQuery]);
+
+  const getDaySchedules = (dateStr) => {
+    if (!dateStr) return [];
+    return filteredItems
       .filter((s) => {
         const startD = s.start_at?.slice(0, 10);
         const endD = s.end_at?.slice(0, 10) || startD;
         if (!startD) return false;
-        return targetDate >= startD && targetDate <= endD;
+        return dateStr >= startD && dateStr <= endD;
       })
       .sort((a, b) => String(a.start_at || '').localeCompare(String(b.start_at || '')));
   };
 
-  const weekdays = ['월', '화', '수', '목', '금'];
-  const firstWeekdayIndex = useMemo(() => {
-    for (let d = 1; d <= days; d += 1) {
-      const dow = new Date(year, m, d).getDay();
-      if (dow >= 1 && dow <= 5) {
-        return dow - 1;
+  const monthCells = useMemo(() => {
+    if (!includeWeekends) {
+      const list = [];
+      let firstIdx = 0;
+      for (let d = 1; d <= daysInMonth; d += 1) {
+        const dow = new Date(year, m, d).getDay();
+        if (dow >= 1 && dow <= 5) {
+          firstIdx = dow - 1;
+          break;
+        }
       }
+      for (let i = 0; i < firstIdx; i += 1) {
+        list.push({ dateStr: '', dayNum: null, inMonth: false });
+      }
+      for (let d = 1; d <= daysInMonth; d += 1) {
+        const dow = new Date(year, m, d).getDay();
+        if (dow >= 1 && dow <= 5) {
+          list.push({ dateStr: getDateStr(d), dayNum: d, inMonth: true });
+        }
+      }
+      while (list.length % 5 !== 0) {
+        list.push({ dateStr: '', dayNum: null, inMonth: false });
+      }
+      return list;
     }
-    return 0;
-  }, [year, m, days]);
 
-  const calendarCells = useMemo(() => {
+    const startDow = new Date(year, m, 1).getDay();
     const list = [];
-    for (let i = 0; i < firstWeekdayIndex; i += 1) {
-      list.push(null);
+    for (let i = 0; i < startDow; i += 1) {
+      const prev = new Date(year, m, 1 - (startDow - i));
+      list.push({
+        dateStr: formatLocalDate(prev),
+        dayNum: prev.getDate(),
+        inMonth: false
+      });
     }
-    for (let d = 1; d <= days; d += 1) {
-      const dow = new Date(year, m, d).getDay();
-      if (dow >= 1 && dow <= 5) {
-        list.push(d);
-      }
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      list.push({
+        dateStr: getDateStr(d),
+        dayNum: d,
+        inMonth: true
+      });
     }
-    while (list.length % 5 !== 0) {
-      list.push(null);
+    while (list.length % 7 !== 0) {
+      const next = new Date(year, m + 1, list.length - (startDow + daysInMonth) + 1);
+      list.push({
+        dateStr: formatLocalDate(next),
+        dayNum: next.getDate(),
+        inMonth: false
+      });
     }
     return list;
-  }, [year, m, days, firstWeekdayIndex]);
+  }, [year, m, daysInMonth, includeWeekends]);
+
+  const weekCells = useMemo(() => {
+    const base = new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), weekAnchor.getDate());
+    const dow = base.getDay();
+    const diffToMon = dow === 0 ? -6 : 1 - dow;
+    const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMon);
+    const countDays = includeWeekends ? 7 : 5;
+    const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
+    const out = [];
+    for (let i = 0; i < countDays; i += 1) {
+      const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      out.push({
+        dateStr: formatLocalDate(dt),
+        dayNum: dt.getDate(),
+        dowLabel: dowLabels[dt.getDay()],
+        inMonth: dt.getMonth() === m && dt.getFullYear() === year
+      });
+    }
+    return out;
+  }, [weekAnchor, includeWeekends, m, year]);
+
+  const sortedListRows = useMemo(() => {
+    return [...filteredItems].sort((a, b) => {
+      const cmp = String(a.start_at || '').localeCompare(String(b.start_at || ''));
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [filteredItems, sortAsc]);
+
+  const dayModalSchedules = useMemo(() => {
+    if (!dayModalDate) return [];
+    return getDaySchedules(dayModalDate);
+  }, [dayModalDate, filteredItems]);
+
+  const handlePrev = () => {
+    if (viewMode === 'week') {
+      const prevW = new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), weekAnchor.getDate() - 7);
+      setWeekAnchor(prevW);
+      setMonth(new Date(prevW.getFullYear(), prevW.getMonth(), 1));
+    } else {
+      setMonth(new Date(year, m - 1, 1));
+    }
+  };
+
+  const handleNext = () => {
+    if (viewMode === 'week') {
+      const nextW = new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), weekAnchor.getDate() + 7);
+      setWeekAnchor(nextW);
+      setMonth(new Date(nextW.getFullYear(), nextW.getMonth(), 1));
+    } else {
+      setMonth(new Date(year, m + 1, 1));
+    }
+  };
+
+  const handleToday = () => {
+    const [ty, tm, td] = today.split('-').map(Number);
+    setMonth(new Date(ty, tm - 1, 1));
+    setWeekAnchor(new Date(ty, tm - 1, td));
+  };
+
+  const renderEventCard = (s, compact = true) => {
+    const st = getCategoryStyle(s.category);
+    const mgrs = extractScheduleManagers(s);
+    const timeLabel = formatScheduleTimeRange(s);
+    const locLabel = s.location || '-';
+    const countLabel = Number(s.expected_count) > 0 ? `${s.expected_count}명` : '-';
+    const mgrLabel = mgrs.length > 0 ? mgrs.join(', ') : '-';
+
+    return (
+      <button
+        type="button"
+        className={'calendar-event-rich ' + (compact ? 'is-month-card' : 'is-week-card')}
+        key={s.id}
+        style={{
+          backgroundColor: st.bg,
+          borderLeftColor: st.border,
+          color: st.text
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onEdit(s);
+        }}
+        title={`${s.title} (${s.category || '기타'})`}
+      >
+        <div className="cal-ev-header">
+          <span
+            className="cal-ev-cat"
+            style={{
+              backgroundColor: st.badgeBg,
+              color: st.badgeText
+            }}
+          >
+            {s.category || '기타'}
+          </span>
+          {timeLabel && <span className="cal-ev-time">{timeLabel}</span>}
+        </div>
+
+        <div className="cal-ev-title">{s.title}</div>
+
+        <div className="cal-ev-meta-stack">
+          <div className="cal-ev-meta-row">
+            <span className="cal-ev-meta-cell">
+              <MapPin size={12} />
+              <span>{locLabel}</span>
+            </span>
+            <span className="cal-ev-meta-cell">
+              <Users size={12} />
+              <span>{countLabel}</span>
+            </span>
+          </div>
+          <div className="cal-ev-meta-row">
+            <span className="cal-ev-meta-cell">
+              <UserCheck size={12} />
+              <span>{mgrLabel}</span>
+            </span>
+          </div>
+        </div>
+
+        {!compact && s.description && (
+          <div className="cal-ev-desc">{s.description}</div>
+        )}
+      </button>
+    );
+  };
+
+  const panelTitle =
+    viewMode === 'week' && weekCells.length
+      ? `${weekCells[0].dateStr.slice(0, 4)}년 ${Number(weekCells[0].dateStr.slice(5, 7))}월 주간 일정`
+      : `${year}년 ${m + 1}월`;
+
+  const panelSub =
+    viewMode === 'week' && weekCells.length
+      ? `${weekCells[0].dateStr} ~ ${weekCells[weekCells.length - 1].dateStr} · 날짜별 일정 및 세부 시간 확인`
+      : viewMode === 'list'
+      ? `전체 ${sortedListRows.length}건 일정 목록`
+      : '월간 일정 캘린더 · 하루 3건 이상은 +N개 더보기 표시';
 
   return (
     <>
@@ -3985,10 +4181,10 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
           <p className="eyebrow">SCHEDULE CALENDAR</p>
           <h1>사업단 일정</h1>
           <p className="muted">
-            날짜 칸을 클릭해 바로 일정을 추가하거나, 일정을 클릭해 상세 확인·수정·삭제할 수 있습니다.
+            날짜 칸을 눌러 전체 일정 확인·일정 추가를 할 수 있고, 일정을 클릭해 상세 확인·수정·삭제할 수 있습니다.
           </p>
         </div>
-        <button className="primary" onClick={onAdd}>
+        <button type="button" className="primary" onClick={onAdd}>
           <Plus size={17} /> 일정 등록
         </button>
       </div>
@@ -3996,148 +4192,363 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
       <div className="calendar-panel">
         <div className="calendar-head">
           <div>
-            <h2>
-              {year}년 {m + 1}월
-            </h2>
-            <p>월간 일정 캘린더</p>
+            <h2>{panelTitle}</h2>
+            <p>{panelSub}</p>
           </div>
-          <div className="calendar-legend">
-            {SCHEDULE_CATEGORIES.map((cat) => {
-              const st = getCategoryStyle(cat);
-              return (
-                <span
-                  key={cat}
-                  className="legend-pill"
-                  style={{
-                    backgroundColor: st.badgeBg,
-                    color: st.badgeText,
-                    borderColor: st.border
-                  }}
-                >
-                  {cat}
-                </span>
-              );
-            })}
-          </div>
-          <div className="month-nav">
-            <button onClick={() => setMonth(new Date(year, m - 1, 1))}>
-              <ChevronLeft />
-            </button>
-            <button onClick={() => setMonth(new Date())}>오늘</button>
-            <button onClick={() => setMonth(new Date(year, m + 1, 1))}>
-              <ChevronRight />
-            </button>
+
+          <div className="schedule-toolbar-controls">
+            <div className="calendar-legend" role="group" aria-label="일정 유형 필터">
+              <button
+                type="button"
+                className={'legend-filter-chip ' + (selectedCategory === '전체' ? 'active' : '')}
+                onClick={() => setSelectedCategory('전체')}
+              >
+                전체
+              </button>
+              {SCHEDULE_CATEGORIES.map((cat) => {
+                const st = getCategoryStyle(cat);
+                const active = selectedCategory === cat;
+                return (
+                  <button
+                    type="button"
+                    key={cat}
+                    className={'legend-pill legend-filter-chip ' + (active ? 'active' : '')}
+                    style={{
+                      backgroundColor: st.badgeBg,
+                      color: st.badgeText,
+                      borderColor: active ? st.text : st.border
+                    }}
+                    onClick={() => setSelectedCategory((prev) => (prev === cat ? '전체' : cat))}
+                  >
+                    {cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            {viewMode !== 'list' && (
+              <button
+                type="button"
+                className={'secondary ' + (includeWeekends ? 'is-toggled-on' : '')}
+                onClick={() => setIncludeWeekends((v) => !v)}
+              >
+                {includeWeekends ? '토·일 포함 (7일)' : '평일만 (월·금)'}
+              </button>
+            )}
+
+            <div className="view-mode-switch" role="tablist" aria-label="보기 방식 선택">
+              <button
+                type="button"
+                className={'view-mode-btn ' + (viewMode === 'month' ? 'active' : '')}
+                onClick={() => setViewMode('month')}
+              >
+                월간
+              </button>
+              <button
+                type="button"
+                className={'view-mode-btn ' + (viewMode === 'week' ? 'active' : '')}
+                onClick={() => setViewMode('week')}
+              >
+                주간
+              </button>
+              <button
+                type="button"
+                className={'view-mode-btn ' + (viewMode === 'list' ? 'active' : '')}
+                onClick={() => setViewMode('list')}
+              >
+                목록
+              </button>
+            </div>
+
+            {viewMode !== 'list' && (
+              <div className="month-nav">
+                <button type="button" onClick={handlePrev} aria-label="이전">
+                  <ChevronLeft />
+                </button>
+                <button type="button" onClick={handleToday}>
+                  오늘
+                </button>
+                <button type="button" onClick={handleNext} aria-label="다음">
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="calendar-grid five-col-weekdays">
-          {weekdays.map((d) => (
-            <div className="weekday" key={d}>
-              {d}
-            </div>
-          ))}
-          {calendarCells.map((d, i) => {
-            const isValidDay = typeof d === 'number' && d > 0 && d <= days;
-            const dateStr = isValidDay ? getDateStr(d) : '';
-            const events = isValidDay ? dayItems(d) : [];
-            const isTodayCell =
-              isValidDay &&
-              d === new Date().getDate() &&
-              m === new Date().getMonth() &&
-              year === new Date().getFullYear();
+        {viewMode === 'month' && (
+          <div className={'calendar-grid ' + (!includeWeekends ? 'five-col-weekdays' : '')}>
+            {(includeWeekends
+              ? ['일', '월', '화', '수', '목', '금', '토']
+              : ['월', '화', '수', '목', '금']
+            ).map((d) => (
+              <div className="weekday" key={d}>
+                {d}
+              </div>
+            ))}
 
-            const cellClasses = [
-              'calendar-cell',
-              'weekday-large-cell',
-              !isValidDay ? 'outside' : 'clickable-cell'
-            ]
-              .filter(Boolean)
-              .join(' ');
+            {monthCells.map((cell, idx) => {
+              const isValidDay = Boolean(cell.dateStr);
+              const events = isValidDay ? getDaySchedules(cell.dateStr) : [];
+              const isTodayCell = isValidDay && cell.dateStr === today;
+              const hasMore = events.length > 2;
+              const visibleEvents = hasMore ? events.slice(0, 2) : events;
+              const remainCount = events.length - visibleEvents.length;
 
-            return (
-              <div
-                key={i}
-                className={cellClasses}
-                onClick={() => {
-                  if (isValidDay) onAddOnDate(dateStr);
-                }}
-              >
-                <div className="calendar-cell-top">
-                  <span className={'day-number ' + (isTodayCell ? 'today' : '')}>
-                    {isValidDay ? d : ''}
-                  </span>
-                  {isValidDay && (
+              const cellClasses = [
+                'calendar-cell',
+                !includeWeekends ? 'weekday-large-cell' : '',
+                !isValidDay || !cell.inMonth ? 'outside' : '',
+                isValidDay ? 'clickable-cell' : ''
+              ]
+                .filter(Boolean)
+                .join(' ');
+
+              return (
+                <div
+                  key={cell.dateStr || `empty-${idx}`}
+                  className={cellClasses}
+                  onClick={() => {
+                    if (!isValidDay) return;
+                    if (events.length > 0) {
+                      setDayModalDate(cell.dateStr);
+                    } else {
+                      onAddOnDate(cell.dateStr);
+                    }
+                  }}
+                >
+                  <div className="calendar-cell-top">
+                    <span className={'day-number ' + (isTodayCell ? 'today' : '')}>
+                      {isValidDay ? cell.dayNum : ''}
+                    </span>
+                    {isValidDay && (
+                      <button
+                        type="button"
+                        className="cell-quick-add"
+                        title={`${cell.dateStr} 일정 추가`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onAddOnDate(cell.dateStr);
+                        }}
+                      >
+                        <Plus size={12} />
+                      </button>
+                    )}
+                  </div>
+
+                  {isValidDay && visibleEvents.map((s) => renderEventCard(s, true))}
+
+                  {isValidDay && hasMore && (
+                    <button
+                      type="button"
+                      className="more-events-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDayModalDate(cell.dateStr);
+                      }}
+                    >
+                      +{remainCount}개 더보기
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {viewMode === 'week' && (
+          <div className={'calendar-grid ' + (!includeWeekends ? 'five-col-weekdays' : '')}>
+            {weekCells.map((wc) => {
+              const events = getDaySchedules(wc.dateStr);
+              const isTodayCell = wc.dateStr === today;
+
+              return (
+                <div
+                  key={wc.dateStr}
+                  className="calendar-cell week-detail-cell clickable-cell"
+                  onClick={() => {
+                    if (events.length > 0) {
+                      setDayModalDate(wc.dateStr);
+                    } else {
+                      onAddOnDate(wc.dateStr);
+                    }
+                  }}
+                >
+                  <div className="calendar-cell-top week-cell-top">
+                    <div className="week-day-header">
+                      <span className="week-dow-label">{wc.dowLabel}</span>
+                      <span className={'day-number ' + (isTodayCell ? 'today' : '')}>
+                        {wc.dayNum}
+                      </span>
+                      <span className="week-date-sub">{wc.dateStr.slice(5)}</span>
+                    </div>
                     <button
                       type="button"
                       className="cell-quick-add"
-                      title={`${dateStr} 일정 추가`}
+                      title={`${wc.dateStr} 일정 추가`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onAddOnDate(dateStr);
+                        onAddOnDate(wc.dateStr);
                       }}
                     >
                       <Plus size={12} />
                     </button>
+                  </div>
+
+                  {events.length > 0 ? (
+                    events.map((s) => renderEventCard(s, false))
+                  ) : (
+                    <div className="week-empty-hint">일정 없음</div>
                   )}
                 </div>
+              );
+            })}
+          </div>
+        )}
 
-                {isValidDay &&
-                  events.map((s) => {
+        {viewMode === 'list' && (
+          <div className="schedule-list-view">
+            <div className="toolbar">
+              <div className="search">
+                <Search size={17} />
+                <input
+                  value={listQuery}
+                  onChange={(e) => setListQuery(e.target.value)}
+                  placeholder="일정명, 장소, 담당자, 내용 검색"
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setSortAsc((v) => !v)}
+                >
+                  날짜순 {sortAsc ? '↑' : '↓'}
+                </button>
+                <span className="count">
+                  총 <b>{sortedListRows.length}</b>건
+                </span>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table className="grid-lined-table">
+                <thead>
+                  <tr>
+                    <th>일시</th>
+                    <th>구분</th>
+                    <th>일정명</th>
+                    <th>장소</th>
+                    <th>인원</th>
+                    <th>담당자</th>
+                    <th>관리</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedListRows.map((s) => {
                     const st = getCategoryStyle(s.category);
                     const mgrs = extractScheduleManagers(s);
                     const timeLabel = formatScheduleTimeRange(s);
-
                     return (
-                      <button
-                        type="button"
-                        className="calendar-event-rich"
-                        key={s.id}
-                        style={{
-                          backgroundColor: st.bg,
-                          borderLeftColor: st.border,
-                          color: st.text
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onEdit(s);
-                        }}
-                        title={`${s.title} (${s.category || '기타'})`}
-                      >
-                        <div className="cal-ev-header">
+                      <tr key={s.id}>
+                        <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          <b>{s.start_at?.slice(0, 10) || '-'}</b>
+                          {timeLabel && (
+                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                              {timeLabel}
+                            </div>
+                          )}
+                        </td>
+                        <td>
                           <span
-                            className="cal-ev-cat"
+                            className="type-color-badge"
                             style={{
                               backgroundColor: st.badgeBg,
-                              color: st.badgeText
+                              color: st.badgeText,
+                              borderColor: st.border
                             }}
                           >
                             {s.category || '기타'}
                           </span>
-                          {timeLabel && <span className="cal-ev-time">{timeLabel}</span>}
-                        </div>
-
-                        <div className="cal-ev-title">{s.title}</div>
-
-                        <div className="cal-ev-line-loc-count">
-                          <span>📍 {s.location || '-'}</span>
-                          <span>👥 {Number(s.expected_count) > 0 ? `${s.expected_count}명` : '-'}</span>
-                        </div>
-
-                        <div className="cal-ev-line-managers">
-                          🙋 {mgrs.length > 0 ? mgrs.join(', ') : '-'}
-                        </div>
-
-                        {s.description && (
-                          <div className="cal-ev-desc">{s.description}</div>
-                        )}
-                      </button>
+                        </td>
+                        <td>
+                          <b>{s.title}</b>
+                          {s.description && (
+                            <span className="truncate" title={s.description}>
+                              {s.description}
+                            </span>
+                          )}
+                        </td>
+                        <td>{s.location || '-'}</td>
+                        <td style={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {Number(s.expected_count) > 0 ? `${s.expected_count}명` : '-'}
+                        </td>
+                        <td>{mgrs.length > 0 ? mgrs.join(', ') : '-'}</td>
+                        <td>
+                          <div className="row-actions">
+                            <button type="button" onClick={() => onEdit(s)}>
+                              수정
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
-              </div>
-            );
-          })}
-        </div>
+                </tbody>
+              </table>
+              {!sortedListRows.length && <Empty text="조건에 맞는 일정이 없습니다." />}
+            </div>
+          </div>
+        )}
       </div>
+
+      {dayModalDate && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDayModalDate(null);
+          }}
+        >
+          <div className="modal">
+            <div className="modal-head">
+              <div>
+                <p className="eyebrow">DAILY SCHEDULES</p>
+                <h2>
+                  {formatKoreanDateShort(dayModalDate)} ({dayModalDate}) · {dayModalSchedules.length}건
+                </h2>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setDayModalDate(null)}>
+                <X />
+              </button>
+            </div>
+
+            <div className="day-detail-modal-list">
+              {dayModalSchedules.map((s) => renderEventCard(s, false))}
+            </div>
+
+            <div className="modal-actions between">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  const target = dayModalDate;
+                  setDayModalDate(null);
+                  onAddOnDate(target);
+                }}
+              >
+                <Plus size={15} /> 이 날짜에 일정 추가
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setDayModalDate(null)}
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
