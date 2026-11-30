@@ -2641,3 +2641,110 @@ tbody tr:hover {
   margin-left: auto;
   margin-right: auto;
 }
+
+/* === 참여자 관리 CRM 확장 스타일 (기존 style.css 변수 정합) === */
+.crm-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.crm-filter-select {
+  height: var(--control-h);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crm-filter-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.participant-name-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 2px 4px;
+}
+
+.participant-name-link:hover {
+  color: var(--accent-hover);
+}
+
+.profile-open-btn {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.profile-open-btn:hover {
+  background: #e2e8f0;
+  color: var(--text-primary);
+}
+
+.profile-log-form {
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-panel);
+  padding: 12px;
+}
+
+.profile-history-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-history-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+  background: var(--bg-surface);
+}
+
+.profile-history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.followup-mini-grid {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-app);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.clickable-row {
+  cursor: pointer;
+}
+
+.active-row {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
