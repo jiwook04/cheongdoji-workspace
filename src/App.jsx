@@ -1577,6 +1577,7 @@ function App() {
               notice={savedNotice}
               onSaveSettings={saveSettings}
               onNavigate={setPage}
+              onAddTodaySchedule={openNewOnDate}
             />
           ) : page === 'stats' ? (
             <Stats rows={rows} />
@@ -3103,7 +3104,7 @@ function SetupScreen() {
   );
 }
 
-function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
+function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAddTodaySchedule }) {
   const [dashTab, setDashTab] = useState('view');
   const dashConfig = useMemo(
     () => normalizeDashboardConfig(siteConfig?.dashboard_config),
@@ -3148,8 +3149,12 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
   const totalFollowupParticipants =
     scheduleFollowupHeadcount > 0 ? scheduleFollowupHeadcount : completedFollowupRecords;
 
-  const targetFollowups = Number(dashConfig.followup_target) || 0;
-  const remainingFollowups = Math.max(targetFollowups - followupSchedules.length, 0);
+  const targetFollowups = Math.max(Number(dashConfig.followup_target) || 0, 0);
+  const completedFollowupCount = followupSchedules.length;
+  const remainingFollowups = Math.max(targetFollowups - completedFollowupCount, 0);
+  const progressPercent = targetFollowups
+    ? Math.min(100, Math.round((completedFollowupCount / targetFollowups) * 100))
+    : 0;
 
   const activeRecruit = dashConfig.recruit_cohorts?.[selectedCohort] || { short: '', mid: '', long: '' };
   const hasBannerImage = Boolean(dashConfig.banner_image);
@@ -3204,42 +3209,54 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
         />
       ) : (
         <>
-          <section className="panel dash-card accent-notice" style={{ marginBottom: '18px' }}>
+          {/* 1. 공지사항: 고정 공지와 일반 공지의 시각적 차이를 명확히 하고 스크롤 높이 제한 */}
+          <section className="panel dash-card" style={{ marginBottom: '14px' }}>
             <div className="panel-head dash-card-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="section-icon-box notice">
-                  <Megaphone size={18} />
+                <span className="section-icon-box">
+                  <Megaphone size={16} />
                 </span>
                 <div>
                   <h2>공지사항 및 주요 전달사항</h2>
-                  <p>팀원 전체 공유 사항 (상단 고정 항목 우선 표시)</p>
+                  <p>고정 공지 우선 표시 · 일반 공지 목록 스크롤 영역</p>
                 </div>
               </div>
               <button className="text-button" onClick={() => setDashTab('edit')}>
                 순서·고정 수정 →
               </button>
             </div>
+
             {sortedNotices.length ? (
-              sortedNotices.map((n, i) => (
-                <div className={'dash-item-box ' + (n.pinned ? 'is-pinned' : '')} key={n.id || i}>
-                  <div className="dash-item-title-row">
-                    {n.pinned && (
-                      <span className="pin-badge">
-                        <Pin size={12} /> 고정
-                      </span>
-                    )}
-                    <b className="dash-item-title">{n.title || '공지사항'}</b>
+              <div className="notice-feed-list">
+                {sortedNotices.map((n, i) => (
+                  <div
+                    className={'notice-row-item ' + (n.pinned ? 'is-pinned' : 'is-normal')}
+                    key={n.id || i}
+                  >
+                    <div className="notice-row-main">
+                      <div className="notice-row-header">
+                        {n.pinned ? (
+                          <span className="notice-pinned-badge">
+                            <Pin size={11} /> 고정 공지
+                          </span>
+                        ) : (
+                          <span className="notice-normal-badge">일반 공지</span>
+                        )}
+                        <b className="notice-row-title">{n.title || '공지사항'}</b>
+                      </div>
+                      <div className="notice-row-content">{n.content || '-'}</div>
+                    </div>
                   </div>
-                  <div className="dash-item-body">{n.content || '-'}</div>
-                </div>
-              ))
+                ))}
+              </div>
             ) : (
               <Empty text="등록된 공지사항이 없습니다." />
             )}
           </section>
 
-          <div className="dashboard-grid" style={{ marginBottom: '18px' }}>
-            <section className="panel dash-card accent-today">
+          {/* 2. 오늘의 일정 & 이번주 주요 일정 */}
+          <div className="dashboard-grid">
+            <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
                   <div className="title-with-count">
@@ -3252,43 +3269,60 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
                   사업단 일정 →
                 </button>
               </div>
+
               {todaySchedules.length ? (
-                todaySchedules.map((s) => {
-                  const mgrs = extractScheduleManagers(s);
-                  const timeText = formatScheduleTimeRange(s);
-                  return (
-                    <div className="today-style-card" key={s.id}>
-                      <div className="dash-item-title-row">
-                        <span className="pin-badge">오늘</span>
-                        <span className="program-tag">[{s.category || '일정'}]</span>
-                        <b className="dash-item-title">{s.title}</b>
-                        {Number(s.expected_count) > 0 && (
-                          <span className="pill">{s.expected_count}명</span>
-                        )}
-                      </div>
-                      <div className="dash-item-body">
-                        <span className="meta-line">
-                          {timeText && (
-                            <>
-                              <Clock3 size={13} /> {timeText}
-                            </>
+                <div className="schedule-feed-list">
+                  {todaySchedules.map((s) => {
+                    const mgrs = extractScheduleManagers(s);
+                    const timeText = formatScheduleTimeRange(s);
+                    return (
+                      <div className="schedule-feed-row is-today-row" key={s.id}>
+                        <div className="dash-item-title-row">
+                          <span className="pin-badge">오늘</span>
+                          <span className="program-tag">[{s.category || '일정'}]</span>
+                          <b className="dash-item-title">{s.title}</b>
+                          {Number(s.expected_count) > 0 && (
+                            <span className="pill">{s.expected_count}명</span>
                           )}
-                          {s.location ? `${timeText ? ' · ' : ''}장소: ${s.location}` : ''}
-                          {mgrs.length
-                            ? `${timeText || s.location ? ' · ' : ''}담당: ${mgrs.join(', ')}`
-                            : ''}
-                        </span>
-                        {s.description && <p className="detail-desc">{s.description}</p>}
+                        </div>
+                        <div className="dash-item-body">
+                          <span className="meta-line">
+                            {timeText && (
+                              <>
+                                <Clock3 size={13} /> {timeText}
+                              </>
+                            )}
+                            {s.location ? `${timeText ? ' · ' : ''}장소: ${s.location}` : ''}
+                            {mgrs.length
+                              ? `${timeText || s.location ? ' · ' : ''}담당: ${mgrs.join(', ')}`
+                              : ''}
+                          </span>
+                          {s.description && <p className="detail-desc">{s.description}</p>}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               ) : (
-                <Empty text="오늘 등록된 일정이 없습니다." />
+                <div className="empty-state-box">
+                  <div className="empty-state-title">오늘 예정된 일정이 없습니다.</div>
+                  <div className="empty-state-desc">
+                    {formatKoreanDateShort(today)} 기준 등록된 사업단 일정이 비어 있습니다.
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      onAddTodaySchedule ? onAddTodaySchedule(today) : onNavigate('schedules')
+                    }
+                  >
+                    <Plus size={14} /> 오늘 일정 등록
+                  </button>
+                </div>
               )}
             </section>
 
-            <section className="panel dash-card accent-week">
+            <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
                   <div className="title-with-count">
@@ -3303,27 +3337,21 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
                   전체 보기 →
                 </button>
               </div>
+
               {weekSchedules.length ? (
-                weekSchedules.map((s) => {
-                  const mgrs = extractScheduleManagers(s);
-                  const isTodayItem = s.start_at?.slice(0, 10) === today;
-                  const timeText = formatScheduleTimeRange(s);
-                  return (
-                    <div
-                      className={isTodayItem ? 'today-style-card' : 'week-item-card'}
-                      key={s.id}
-                    >
-                      {!isTodayItem && (
-                        <div className="program-badge-box">[{s.category || '프로그램'}]</div>
-                      )}
-                      <div className="week-item-content">
+                <div className="schedule-feed-list">
+                  {weekSchedules.map((s) => {
+                    const mgrs = extractScheduleManagers(s);
+                    const isTodayItem = s.start_at?.slice(0, 10) === today;
+                    const timeText = formatScheduleTimeRange(s);
+                    return (
+                      <div
+                        className={'schedule-feed-row ' + (isTodayItem ? 'is-today-row' : '')}
+                        key={s.id}
+                      >
                         <div className="dash-item-title-row">
-                          {isTodayItem && (
-                            <>
-                              <span className="pin-badge">오늘</span>
-                              <span className="program-tag">[{s.category || '일정'}]</span>
-                            </>
-                          )}
+                          {isTodayItem && <span className="pin-badge">오늘</span>}
+                          <span className="program-tag">[{s.category || '프로그램'}]</span>
                           <b className="dash-item-title">{s.title}</b>
                           {Number(s.expected_count) > 0 && (
                             <span className="pill">{s.expected_count}명</span>
@@ -3339,55 +3367,77 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
                           {s.description && <p className="detail-desc">{s.description}</p>}
                         </div>
                       </div>
-                    </div>
-                  );
-                })
+                    );
+                  })}
+                </div>
               ) : (
                 <Empty text="이번 주에 등록된 일정이 없습니다." />
               )}
             </section>
           </div>
 
+          {/* 3 & 5. 사후관리 활동 현황(진행률 포함) & 참여자 모집 일정(목록형) */}
           <div className="dashboard-grid">
-            <section className="panel dash-card accent-followup">
+            <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
                   <h2>{dashConfig.followup_section_title || '사후관리 활동 현황'}</h2>
-                  <p>사후관리 일정 참여 인원 합계 및 남은 활동 건수</p>
+                  <p>사후관리 일정 참여 인원 및 목표 대비 진행률</p>
                 </div>
                 <button className="text-button" onClick={() => onNavigate('schedules')}>
                   일정 등록 →
                 </button>
               </div>
-              <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', marginBottom: 0 }}>
-                <div className="metric-box primary-metric">
-                  <span className="metric-label">사후관리 전체 참여 인원</span>
-                  <div className="metric-value">
-                    {totalFollowupParticipants}
-                    <small>명</small>
+
+              <div className="followup-summary-stack">
+                <div className="followup-metrics-row">
+                  <div className="metric-box primary-metric">
+                    <span className="metric-label">사후관리 전체 참여 인원</span>
+                    <div className="metric-value">
+                      {totalFollowupParticipants}
+                      <small>명</small>
+                    </div>
+                    <p className="metric-note">
+                      {scheduleFollowupHeadcount > 0
+                        ? `사후관리 일정 ${completedFollowupCount}건 누적 인원`
+                        : '사후관리 출석·참여 기록 기준'}
+                    </p>
                   </div>
-                  <p className="metric-note">
-                    {scheduleFollowupHeadcount > 0
-                      ? `사후관리 일정 ${followupSchedules.length}건 누적 인원`
-                      : `사후관리 출석·참여 기록 기준`}
-                  </p>
+
+                  <div className="metric-box">
+                    <span className="metric-label">남은 사후관리 활동</span>
+                    <div className="metric-value">
+                      {remainingFollowups}
+                      <small>건</small>
+                    </div>
+                    <p className="metric-note">목표 {targetFollowups}건 대비 잔여</p>
+                  </div>
                 </div>
-                <div className="metric-box secondary-metric">
-                  <span className="metric-label">남은 사후관리 활동</span>
-                  <div className="metric-value">
-                    {remainingFollowups}
-                    <small>건</small>
+
+                <div className="followup-progress-box">
+                  <div className="followup-progress-head">
+                    <span>목표 대비 진행률</span>
+                    <b>{progressPercent}%</b>
                   </div>
-                  <p className="metric-note">목표 {targetFollowups}건 대비 잔여</p>
+                  <div className="followup-progress-track">
+                    <div
+                      className="followup-progress-fill"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <div className="followup-progress-foot">
+                    <span>진행 {completedFollowupCount}건</span>
+                    <span>목표 {targetFollowups}건</span>
+                  </div>
                 </div>
               </div>
             </section>
 
-            <section className="panel dash-card accent-recruit">
+            <section className="panel dash-card">
               <div className="panel-head dash-card-head">
                 <div>
                   <h2>{dashConfig.recruit_section_title || '참여자 모집 일정'}</h2>
-                  <p>기수를 선택해 과정별 모집 기간을 확인하세요</p>
+                  <p>기수별 단기·중기·장기 모집 기간 목록</p>
                 </div>
                 <select
                   className="cohort-select"
@@ -3401,18 +3451,19 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate }) {
                   ))}
                 </select>
               </div>
-              <div className="recruit-list">
-                <div className="recruit-row recruit-tinted">
-                  <span className="course-badge short">{selectedCohort} 단기</span>
-                  <b className="recruit-date">{activeRecruit.short || '일정 미등록'}</b>
+
+              <div className="recruit-table-list">
+                <div className="recruit-row">
+                  <span className="course-badge">{selectedCohort} 단기</span>
+                  <span className="recruit-date">{activeRecruit.short || '일정 미등록'}</span>
                 </div>
-                <div className="recruit-row recruit-tinted">
-                  <span className="course-badge mid">{selectedCohort} 중기</span>
-                  <b className="recruit-date">{activeRecruit.mid || '일정 미등록'}</b>
+                <div className="recruit-row">
+                  <span className="course-badge">{selectedCohort} 중기</span>
+                  <span className="recruit-date">{activeRecruit.mid || '일정 미등록'}</span>
                 </div>
-                <div className="recruit-row recruit-tinted">
-                  <span className="course-badge long">{selectedCohort} 장기</span>
-                  <b className="recruit-date">{activeRecruit.long || '일정 미등록'}</b>
+                <div className="recruit-row">
+                  <span className="course-badge">{selectedCohort} 장기</span>
+                  <span className="recruit-date">{activeRecruit.long || '일정 미등록'}</span>
                 </div>
               </div>
             </section>
