@@ -65,7 +65,9 @@ const LINKAGE_SELECTABLE_PROGRAMS = [
   '구직자 도약 패키지'
 ];
 
-const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
+const LINKAGE_DOC_STATUSES = ['제출완료', '제출예정', '미제출'];
+const LINKAGE_EMP_STATUSES = ['취업', '취업 준비', '미취업'];
+const LINKAGE_MANAGE_STATUSES = ['관리 중', '관리 완료'];
 
 const COHORT_EXACT_PALETTE = {
   '1기': { bg: '#DCEBFA', text: '#1E3A8A', border: '#93C5FD' },
@@ -90,6 +92,45 @@ const PROGRAM_PALETTE = {
 const DOC_STATUS_PALETTE = {
   '서류 제출전': { bg: '#EADFF0', text: '#6B21A8', border: '#D8B4FE' },
   '서류 제출완료': { bg: '#E9EBCF', text: '#3F6212', border: '#BEF264' }
+};
+
+const LINKAGE_PROGRAM_DOT_PALETTE = {
+  '없음': { bg: '#F1F5F9', text: '#475569', dot: '#94A3B8', border: '#E2E8F0' },
+  '국민취업지원제도': { bg: '#EFF6FF', text: '#1D4ED8', dot: '#2563EB', border: '#DBEAFE' },
+  '직업훈련': { bg: '#ECFDF5', text: '#047857', dot: '#10B981', border: '#D1FAE5' },
+  '미래내일 일경험': { bg: '#FFF7ED', text: '#C2410C', dot: '#F97316', border: '#FFEDD5' },
+  '구직자 도약 패키지': { bg: '#FDF2F8', text: '#BE185D', dot: '#EC4899', border: '#FCE7F3' }
+};
+
+const getLinkageProgramChipStyle = (prog) =>
+  LINKAGE_PROGRAM_DOT_PALETTE[String(prog || '').trim()] || {
+    bg: '#EFF6FF',
+    text: '#1D4ED8',
+    dot: '#3B82F6',
+    border: '#DBEAFE'
+  };
+
+const normalizeLinkageDocStatus = (val) => {
+  const s = String(val || '').trim();
+  if (s === '제출완료' || s === '서류 제출완료') return '제출완료';
+  if (s === '제출예정') return '제출예정';
+  return '미제출';
+};
+
+const normalizeLinkageEmpStatus = (val, completed = false) => {
+  const s = String(val || '').trim();
+  if (s === '취업' || s === '취업/연계 완료' || s === '취업완료') return '취업';
+  if (s === '취업 준비' || s === '진행중' || s === '구직중') return '취업 준비';
+  if (s === '미취업') return '미취업';
+  return completed ? '취업' : '미취업';
+};
+
+const formatDotDate = (raw) => {
+  const str = String(raw || '').trim();
+  if (!str) return '-';
+  const m = str.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+  if (!m) return str;
+  return `${m[1]}.${m[2].padStart(2, '0')}.${m[3].padStart(2, '0')}`;
 };
 
 const getDocStatusStyle = (statusVal) =>
@@ -2910,6 +2951,25 @@ function App() {
                 openEdit(r);
               }}
             />
+          ) : page === 'consultations' ? (
+            <LinkageWorkspaceView
+    rows={rows.consultations || []}
+    allParticipants={rows.participants || []}
+    cohortOptions={cohortOptions}
+    counselingLogs={counselingLogs}
+    programLogs={programLogs}
+    followupRows={rows.followups || []}
+    selectMode={selectMode}
+    selectedIds={selectedIds}
+    onToggleSelectId={toggleSelectId}
+    onToggleSelectAllRows={toggleSelectAllRows}
+    onBulkDelete={handleBulkDeleteRows}
+    onOpenNew={openNew}
+    onBulkSync={handleBulkSyncLinkageFromParticipants}
+    onUpdateLinkageInline={updateLinkageRowInline}
+    onAddCounselingLog={handleAddCounselingLog}
+    onDeleteRow={remove}
+  />
           ) : page === 'participants' ? (
             <ParticipantsCRMView
               rows={filtered}
@@ -8173,6 +8233,1121 @@ function Stats({ rows }) {
         <StatCard label="사후연계 건수" value={rows.consultations.length} unit="건" note="등록 기준" icon={Link2} />
       </div>
     </>
+  );
+}
+
+function LinkageWorkspaceView({
+  rows,
+  allParticipants,
+  cohortOptions,
+  counselingLogs,
+  programLogs,
+  followupRows,
+  selectMode,
+  selectedIds,
+  onToggleSelectId,
+  onToggleSelectAllRows,
+  onBulkDelete,
+  onOpenNew,
+  onBulkSync,
+  onUpdateLinkageInline,
+  onAddCounselingLog,
+  onDeleteRow
+}) {
+  const [searchText, setSearchText] = useState('');
+  const [cohortFilter, setCohortFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [programFilter, setProgramFilter] = useState('ALL');
+  const [docFilter, setDocFilter] = useState('ALL');
+  const [empFilter, setEmpFilter] = useState('ALL');
+  const [manageFilter, setManageFilter] = useState('ALL');
+  const [showAdvancedTools, setShowAdvancedTools] = useState(false);
+
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  // 우측 고정 상세 패널 상태 (새 창/모달 대신 우측에 고정 렌더링)
+  const [selectedRowId, setSelectedRowId] = useState(null);
+  const [panelClosedByUser, setPanelClosedByUser] = useState(false);
+  const [detailTab, setDetailTab] = useState('basic'); // basic | history | docs | employment | note
+
+  // 패널 내 빠른 편집 드래프트
+  const [activityDraft, setActivityDraft] = useState({
+    consulted_at: new Date().toISOString().slice(0, 10),
+    content: ''
+  });
+  const [noteDraft, setNoteDraft] = useState('');
+  const [customProgInput, setCustomProgInput] = useState('');
+
+  // rows와 참여자 마스터 정보 결합
+  const enrichedRows = useMemo(() => {
+    return (rows || []).map((r) => {
+      const meta = parseLinkageMeta(r);
+      const matchedP =
+        (allParticipants || []).find((p) => p.id === r.participant_id) ||
+        (allParticipants || []).find(
+          (p) =>
+            String(p.name || '').trim().toLowerCase() ===
+            String(meta.participant_name || '').trim().toLowerCase()
+        ) ||
+        null;
+      const pMeta = matchedP ? parseParticipantMeta(matchedP) : {};
+      const displayName = meta.participant_name || matchedP?.name || '이름 미상';
+      const cohort = meta.cohort || matchedP?.cohort || '1기';
+      const programType = meta.program_type || pMeta.program_type || '단기';
+      const programs =
+        Array.isArray(meta.programs) && meta.programs.length > 0
+          ? meta.programs
+          : [];
+      const docStatus = normalizeLinkageDocStatus(meta.doc_status);
+      const empStatus = normalizeLinkageEmpStatus(meta.employment_status, meta.completed);
+      const manageStatus = meta.completed ? '관리 완료' : '관리 중';
+
+      return {
+        raw: r,
+        id: r.id,
+        participantId: matchedP?.id || r.participant_id || null,
+        participantObj: matchedP,
+        displayName,
+        cohort,
+        programType,
+        programs,
+        docStatus,
+        empStatus,
+        manageStatus,
+        completed: Boolean(meta.completed),
+        note: meta.note || '',
+        phone: matchedP?.phone || meta.phone || '',
+        completionDate: pMeta.completion_date || pMeta.end_date || meta.completion_date || '',
+        consultedAt: r.consulted_at || '',
+        createdAt: r.created_at || r.consulted_at || '',
+        checklist: meta.checklist || {
+          completion_cert: docStatus === '제출완료',
+          linkage_form: docStatus === '제출완료',
+          job_reg_cert: docStatus === '제출완료',
+          evidence_doc: false
+        },
+        companyName: meta.company_name || ''
+      };
+    });
+  }, [rows, allParticipants]);
+
+  // 상단 4개 KPI 통계
+  const kpiStats = useMemo(() => {
+    const total = enrichedRows.length;
+    const unsubmitted = enrichedRows.filter((item) => item.docStatus === '미제출').length;
+    const employed = enrichedRows.filter((item) => item.empStatus === '취업').length;
+    const incomplete = enrichedRows.filter((item) => !item.completed).length;
+
+    const nowYm = new Date().toISOString().slice(0, 7);
+    const recentAdded = enrichedRows.filter((item) =>
+      String(item.createdAt || '').startsWith(nowYm)
+    ).length;
+
+    const pct = (n) => (total > 0 ? ((n / total) * 100).toFixed(1) : '0.0');
+
+    return {
+      total,
+      recentAdded,
+      unsubmitted,
+      unsubmittedPct: pct(unsubmitted),
+      employed,
+      employedPct: pct(employed),
+      incomplete,
+      incompletePct: pct(incomplete)
+    };
+  }, [enrichedRows]);
+
+  // 퀵 필터 카운트 (기수/유형)
+  const quickCounts = useMemo(() => {
+    const cohortMap = {};
+    const typeMap = { 단기: 0, 중기: 0, 장기: 0 };
+    enrichedRows.forEach((item) => {
+      cohortMap[item.cohort] = (cohortMap[item.cohort] || 0) + 1;
+      if (typeMap[item.programType] !== undefined) {
+        typeMap[item.programType] += 1;
+      }
+    });
+    return { cohortMap, typeMap };
+  }, [enrichedRows]);
+
+  // 필터 적용
+  const filteredList = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return enrichedRows.filter((item) => {
+      if (cohortFilter !== 'ALL' && item.cohort !== cohortFilter) return false;
+      if (typeFilter !== 'ALL' && item.programType !== typeFilter) return false;
+      if (programFilter !== 'ALL') {
+        if (programFilter === '없음') {
+          if (item.programs.length > 0) return false;
+        } else if (!item.programs.includes(programFilter)) {
+          return false;
+        }
+      }
+      if (docFilter !== 'ALL' && item.docStatus !== docFilter) return false;
+      if (empFilter !== 'ALL' && item.empStatus !== empFilter) return false;
+      if (manageFilter !== 'ALL' && item.manageStatus !== manageFilter) return false;
+
+      if (!q) return true;
+      return (
+        item.displayName.toLowerCase().includes(q) ||
+        item.cohort.toLowerCase().includes(q) ||
+        item.programType.toLowerCase().includes(q) ||
+        item.programs.join(', ').toLowerCase().includes(q) ||
+        item.note.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    enrichedRows,
+    searchText,
+    cohortFilter,
+    typeFilter,
+    programFilter,
+    docFilter,
+    empFilter,
+    manageFilter
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredList.slice(start, start + pageSize);
+  }, [filteredList, safePage]);
+
+  // 기본 첫 번째 행 자동 선택 (사용자가 X로 닫지 않은 경우)
+  useEffect(() => {
+    if (panelClosedByUser) return;
+    if (!filteredList.length) {
+      setSelectedRowId(null);
+      return;
+    }
+    const exists = filteredList.some((item) => item.id === selectedRowId);
+    if (!exists) {
+      setSelectedRowId(filteredList[0].id);
+    }
+  }, [filteredList, selectedRowId, panelClosedByUser]);
+
+  const activeItem = useMemo(
+    () => enrichedRows.find((item) => item.id === selectedRowId) || null,
+    [enrichedRows, selectedRowId]
+  );
+
+  useEffect(() => {
+    if (activeItem) {
+      setNoteDraft(activeItem.note || '');
+    }
+  }, [activeItem?.id]);
+
+  // 선택된 참여자의 활동/상담 이력 통합
+  const activeHistoryLogs = useMemo(() => {
+    if (!activeItem) return [];
+    const list = [];
+
+    (counselingLogs || []).forEach((log) => {
+      if (activeItem.participantId && log.participant_id === activeItem.participantId) {
+        list.push({
+          id: `c-${log.id}`,
+          date: formatDotDate(log.consulted_at),
+          text: log.result ? `${log.content} - ${log.result}` : log.content,
+          color: '#2563EB'
+        });
+      }
+    });
+
+    (programLogs || []).forEach((log) => {
+      if (activeItem.participantId && log.participant_id === activeItem.participantId) {
+        list.push({
+          id: `p-${log.id}`,
+          date: formatDotDate(log.participated_at),
+          text: `${log.program_name || '프로그램'} 참여${log.activity_note ? ` (${log.activity_note})` : ''}`,
+          color: '#7C3AED'
+        });
+      }
+    });
+
+    if (activeItem.consultedAt) {
+      list.push({
+        id: `base-${activeItem.id}`,
+        date: formatDotDate(activeItem.consultedAt),
+        text:
+          activeItem.programs.length > 0
+            ? `${activeItem.programs.join(', ')} 사후연계 등록`
+            : '사후연계 대상자 등록',
+        color: '#059669'
+      });
+    }
+
+    return list.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }, [activeItem, counselingLogs, programLogs]);
+
+  const handleOpenDetailPanel = (item) => {
+    setSelectedRowId(item.id);
+    setPanelClosedByUser(false);
+  };
+
+  const handleResetFilters = () => {
+    setSearchText('');
+    setCohortFilter('ALL');
+    setTypeFilter('ALL');
+    setProgramFilter('ALL');
+    setDocFilter('ALL');
+    setEmpFilter('ALL');
+    setManageFilter('ALL');
+    setCurrentPage(1);
+  };
+
+  const handleExportCsv = () => {
+    const headers = ['이름', '기수', '유형', '사후관리 연계 프로그램', '서류 제출 상태', '취업 현황', '관리 상태', '특이사항'];
+    const csvRows = [
+      headers.join(','),
+      ...filteredList.map((item) =>
+        [
+          item.displayName,
+          item.cohort,
+          item.programType,
+          item.programs.length ? item.programs.join(' / ') : '없음',
+          item.docStatus,
+          item.empStatus,
+          item.manageStatus,
+          item.note
+        ]
+          .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      )
+    ];
+    const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `사후연계_관리_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+  };
+
+  const handleToggleProgramForActive = (prog) => {
+    if (!activeItem) return;
+    const exists = activeItem.programs.includes(prog);
+    const nextPrograms = exists
+      ? activeItem.programs.filter((p) => p !== prog)
+      : [...activeItem.programs, prog];
+    onUpdateLinkageInline(activeItem.raw, { programs: nextPrograms });
+  };
+
+  const handleAddCustomProgramForActive = () => {
+    if (!activeItem) return;
+    const trimmed = customProgInput.trim();
+    if (!trimmed) return;
+    const nextPrograms = Array.from(new Set([...activeItem.programs, trimmed]));
+    onUpdateLinkageInline(activeItem.raw, { programs: nextPrograms });
+    setCustomProgInput('');
+  };
+
+  const handleAddPanelActivity = async (e) => {
+    e.preventDefault();
+    if (!activeItem || !activityDraft.content.trim()) return;
+    if (activeItem.participantId && onAddCounselingLog) {
+      await onAddCounselingLog(activeItem.participantId, {
+        consulted_at: activityDraft.consulted_at,
+        content: activityDraft.content.trim(),
+        result: activeItem.empStatus
+      });
+    }
+    setActivityDraft((prev) => ({ ...prev, content: '' }));
+  };
+
+  // 진행 현황 4단계 상태 계산
+  const getProgressSteps = (item) => {
+    const hasProgram = item.programs.length > 0;
+    const step1 = hasProgram ? 'done' : 'pending';
+    const step2 =
+      item.docStatus === '제출완료'
+        ? 'done'
+        : item.docStatus === '제출예정'
+        ? 'active'
+        : 'pending';
+    const step3 =
+      item.empStatus === '취업'
+        ? 'done'
+        : item.empStatus === '취업 준비'
+        ? 'active'
+        : 'pending';
+    const step4 = item.completed ? 'done' : 'pending';
+
+    return [
+      { key: 'prog', label: '프로그램 연계', statusText: hasProgram ? '완료' : '예정', state: step1 },
+      {
+        key: 'doc',
+        label: '서류 제출',
+        statusText: item.docStatus === '제출완료' ? '완료' : item.docStatus === '제출예정' ? '진행 중' : '예정',
+        state: step2
+      },
+      {
+        key: 'emp',
+        label: '취업 연계',
+        statusText: item.empStatus === '취업' ? '완료' : item.empStatus === '취업 준비' ? '진행 중' : '예정',
+        state: step3
+      },
+      { key: 'done', label: '관리 완료', statusText: item.completed ? '완료' : '예정', state: step4 }
+    ];
+  };
+
+  const startCount = filteredList.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endCount = Math.min(safePage * pageSize, filteredList.length);
+
+  return (
+    <div className="linkage-dashboard-wrap">
+      {/* 상단 페이지 타이틀 & 우측 액션 버튼 */}
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">DATA MANAGEMENT</p>
+          <h1>사후 연계 관리</h1>
+          <p className="muted">참여자의 수료 이후 프로그램 연계, 서류 제출, 취업 현황을 통합 관리합니다.</p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {selectedIds.length > 0 && (
+            <button type="button" className="danger" onClick={onBulkDelete}>
+              <Trash2 size={15} /> 선택 {selectedIds.length}건 삭제
+            </button>
+          )}
+          <button type="button" className="linkage-btn-outline" onClick={handleExportCsv}>
+            엑셀 다운로드
+          </button>
+          <button type="button" className="linkage-btn-primary" onClick={onOpenNew}>
+            <Plus size={16} /> 참여자 등록
+          </button>
+        </div>
+      </div>
+
+      {/* 4단 KPI 요약 카드 */}
+      <div className="linkage-kpi-grid">
+        <div className="linkage-kpi-card tone-blue">
+          <div className="linkage-kpi-icon">
+            <Users size={18} />
+          </div>
+          <div className="linkage-kpi-body">
+            <span className="linkage-kpi-label">전체 참여자</span>
+            <strong className="linkage-kpi-value">{kpiStats.total}명</strong>
+            <span className="linkage-kpi-sub">전월 대비 +{kpiStats.recentAdded} ↑</span>
+          </div>
+          <Users size={64} className="linkage-kpi-watermark" />
+        </div>
+
+        <div className="linkage-kpi-card tone-rose">
+          <div className="linkage-kpi-icon">
+            <AlertCircle size={18} />
+          </div>
+          <div className="linkage-kpi-body">
+            <span className="linkage-kpi-label">서류 미제출</span>
+            <strong className="linkage-kpi-value">{kpiStats.unsubmitted}명</strong>
+            <span className="linkage-kpi-sub">전체의 {kpiStats.unsubmittedPct}%</span>
+          </div>
+          <ClipboardCheck size={64} className="linkage-kpi-watermark" />
+        </div>
+
+        <div className="linkage-kpi-card tone-mint">
+          <div className="linkage-kpi-icon">
+            <GraduationCap size={18} />
+          </div>
+          <div className="linkage-kpi-body">
+            <span className="linkage-kpi-label">취업 연계</span>
+            <strong className="linkage-kpi-value">{kpiStats.employed}명</strong>
+            <span className="linkage-kpi-sub">전체의 {kpiStats.employedPct}%</span>
+          </div>
+          <GraduationCap size={64} className="linkage-kpi-watermark" />
+        </div>
+
+        <div className="linkage-kpi-card tone-amber">
+          <div className="linkage-kpi-icon">
+            <Clock3 size={18} />
+          </div>
+          <div className="linkage-kpi-body">
+            <span className="linkage-kpi-label">관리 미완료</span>
+            <strong className="linkage-kpi-value">{kpiStats.incomplete}명</strong>
+            <span className="linkage-kpi-sub">전체의 {kpiStats.incompletePct}%</span>
+          </div>
+          <Clock3 size={64} className="linkage-kpi-watermark" />
+        </div>
+      </div>
+
+      {/* 2단 검색 & 필터 카드 */}
+      <div className="linkage-filter-card">
+        <div className="linkage-filter-top">
+          <div className="linkage-search-box">
+            <Search size={16} />
+            <input
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="이름, 프로그램, 특이사항을 검색하세요..."
+            />
+          </div>
+
+          <select
+            className="linkage-select"
+            value={cohortFilter}
+            onChange={(e) => {
+              setCohortFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">기수 전체</option>
+            {cohortOptions.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+
+          <select
+            className="linkage-select"
+            value={typeFilter}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">유형 전체</option>
+            {PARTICIPANT_TYPE_OPTIONS.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+
+          <select
+            className="linkage-select"
+            value={programFilter}
+            onChange={(e) => {
+              setProgramFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">프로그램 전체</option>
+            {LINKAGE_SELECTABLE_PROGRAMS.map((p) => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+            <option value="없음">없음</option>
+          </select>
+
+          <select
+            className="linkage-select"
+            value={docFilter}
+            onChange={(e) => {
+              setDocFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">서류상태 전체</option>
+            {LINKAGE_DOC_STATUSES.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+
+          <select
+            className="linkage-select"
+            value={empFilter}
+            onChange={(e) => {
+              setEmpFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">취업상태 전체</option>
+            {LINKAGE_EMP_STATUSES.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+
+          <select
+            className="linkage-select"
+            value={manageFilter}
+            onChange={(e) => {
+              setManageFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="ALL">관리상태 전체</option>
+            {LINKAGE_MANAGE_STATUSES.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="linkage-filter-icon-btn"
+            title="필터 초기화 및 추가 도구"
+            onClick={() => setShowAdvancedTools((prev) => !prev)}
+          >
+            <Settings size={16} />
+          </button>
+        </div>
+
+        {/* 퀵 필터 칩 행 */}
+        <div className="linkage-quick-chips">
+          <button
+            type="button"
+            className={`linkage-chip ${cohortFilter === 'ALL' && typeFilter === 'ALL' ? 'active' : ''}`}
+            onClick={() => {
+              setCohortFilter('ALL');
+              setTypeFilter('ALL');
+              setCurrentPage(1);
+            }}
+          >
+            전체 {enrichedRows.length}
+          </button>
+
+          {['1기', '2기', '3기'].map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`linkage-chip tone-cohort ${cohortFilter === c ? 'active' : ''}`}
+              onClick={() => {
+                setCohortFilter((prev) => (prev === c ? 'ALL' : c));
+                setCurrentPage(1);
+              }}
+            >
+              {c} {quickCounts.cohortMap[c] || 0}
+            </button>
+          ))}
+
+          {['단기', '중기', '장기'].map((tp) => (
+            <button
+              key={tp}
+              type="button"
+              className={`linkage-chip tone-type ${typeFilter === tp ? 'active' : ''}`}
+              onClick={() => {
+                setTypeFilter((prev) => (prev === tp ? 'ALL' : tp));
+                setCurrentPage(1);
+              }}
+            >
+              {tp} {quickCounts.typeMap[tp] || 0}
+            </button>
+          ))}
+
+          {showAdvancedTools && (
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
+              <button type="button" className="secondary" onClick={onBulkSync}>
+                참여자 DB 일괄 연동
+              </button>
+              <button type="button" className="secondary" onClick={handleResetFilters}>
+                필터 초기화
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 메인 2열 분할 영역: 좌측 테이블 + 우측 고정 상세 패널 */}
+      <div className={`linkage-split-layout ${activeItem ? 'has-panel' : ''}`}>
+        {/* 좌측 테이블 카드 */}
+        <div className="linkage-table-card">
+          <div className="linkage-table-scroll">
+            <table className="linkage-clean-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '40px' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="현재 페이지 전체 선택"
+                      checked={
+                        paginatedRows.length > 0 &&
+                        paginatedRows.every((item) => selectedIds.includes(item.id))
+                      }
+                      onChange={() => onToggleSelectAllRows(paginatedRows.map((i) => i.raw))}
+                    />
+                  </th>
+                  <th>이름</th>
+                  <th>기수</th>
+                  <th>유형</th>
+                  <th>사후관리 연계 프로그램</th>
+                  <th>서류 제출 상태</th>
+                  <th>취업 현황</th>
+                  <th>관리 상태</th>
+                  <th style={{ width: '74px' }}>상세</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedRows.map((item) => {
+                  const isSelected = activeItem?.id === item.id;
+                  const isChecked = selectedIds.includes(item.id);
+                  const cohortSt = getCohortStyle(item.cohort);
+                  const typeSt = getParticipantTypeStyle(item.programType);
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className={isSelected ? 'active-detail-row' : ''}
+                      onClick={() => handleOpenDetailPanel(item)}
+                    >
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => onToggleSelectId(item.id)}
+                        />
+                      </td>
+                      <td>
+                        <strong className="linkage-name-cell">{item.displayName}</strong>
+                      </td>
+                      <td>
+                        <span
+                          className="linkage-pill"
+                          style={{ backgroundColor: cohortSt.bg, color: cohortSt.text }}
+                        >
+                          {item.cohort}
+                        </span>
+                      </td>
+                      <td>
+                        <span
+                          className="linkage-pill"
+                          style={{ backgroundColor: typeSt.bg, color: typeSt.text }}
+                        >
+                          {item.programType}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="linkage-prog-cell">
+                          {item.programs.length === 0 ? (
+                            <span className="linkage-prog-tag empty">미연계</span>
+                          ) : (
+                            item.programs.map((prog) => {
+                              const st = getLinkageProgramChipStyle(prog);
+                              return (
+                                <span
+                                  key={prog}
+                                  className="linkage-prog-tag"
+                                  style={{ backgroundColor: st.bg, color: st.text }}
+                                >
+                                  <i style={{ backgroundColor: st.dot }} />
+                                  {prog}
+                                </span>
+                              );
+                            })
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={`linkage-status-pill doc-${item.docStatus}`}>
+                          {item.docStatus}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`linkage-status-pill emp-${item.empStatus.replace(/\s+/g, '')}`}>
+                          {item.empStatus}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`linkage-status-pill mng-${item.completed ? 'done' : 'ing'}`}>
+                          {item.manageStatus}
+                        </span>
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className={`linkage-view-btn ${isSelected ? 'active' : ''}`}
+                          onClick={() => handleOpenDetailPanel(item)}
+                        >
+                          보기
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {!paginatedRows.length && (
+              <Empty text="조건에 해당하는 사후연계 참여자가 없습니다." />
+            )}
+          </div>
+
+          {/* 하단 페이지네이션 바 */}
+          <div className="linkage-pagination-bar">
+            <span className="linkage-page-info">
+              총 {filteredList.length}건 중 {startCount}-{endCount}건 표시
+            </span>
+
+            <div className="linkage-page-buttons">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  className={safePage === pageNum ? 'active' : ''}
+                  onClick={() => setCurrentPage(pageNum)}
+                >
+                  {pageNum}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 우측 고정 상세 패널 (새 창/모달 없음) */}
+        {activeItem && (
+          <aside className="linkage-right-panel" aria-label="참여자 사후연계 상세 패널">
+            {/* 패널 상단 프로필 헤더 */}
+            <div className="linkage-panel-header">
+              <div className="linkage-panel-profile">
+                <div className="linkage-panel-avatar">
+                  <UserRound size={24} />
+                </div>
+                <div>
+                  <div className="linkage-panel-title-row">
+                    <h3>{activeItem.displayName}</h3>
+                    <span
+                      className="linkage-pill"
+                      style={{
+                        backgroundColor: getCohortStyle(activeItem.cohort).bg,
+                        color: getCohortStyle(activeItem.cohort).text
+                      }}
+                    >
+                      {activeItem.cohort}
+                    </span>
+                    <span
+                      className="linkage-pill"
+                      style={{
+                        backgroundColor: getParticipantTypeStyle(activeItem.programType).bg,
+                        color: getParticipantTypeStyle(activeItem.programType).text
+                      }}
+                    >
+                      {activeItem.programType}
+                    </span>
+                    <span className={`linkage-status-pill emp-${activeItem.empStatus.replace(/\s+/g, '')}`}>
+                      {activeItem.empStatus}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="linkage-panel-close"
+                title="상세 패널 닫기"
+                onClick={() => {
+                  setPanelClosedByUser(true);
+                  setSelectedRowId(null);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* 패널 5개 탭 네비게이션 */}
+            <div className="linkage-panel-tabs">
+              {[
+                ['basic', '기본정보'],
+                ['history', '사후관리 이력'],
+                ['docs', '서류 관리'],
+                ['employment', '취업 현황'],
+                ['note', '특이사항']
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={detailTab === key ? 'active' : ''}
+                  onClick={() => setDetailTab(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* 탭 1: 기본정보 (첨부 시안 동일 구조) */}
+            {detailTab === 'basic' && (
+              <div className="linkage-panel-body">
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">
+                    <UserCheck size={15} /> 기본정보
+                  </h4>
+                  <dl className="linkage-info-dl">
+                    <div>
+                      <dt>연락처</dt>
+                      <dd>{activeItem.phone || '미등록'}</dd>
+                    </div>
+                    <div>
+                      <dt>수료일</dt>
+                      <dd>{formatDotDate(activeItem.completionDate)}</dd>
+                    </div>
+                    <div>
+                      <dt>참여 프로그램</dt>
+                      <dd>
+                        <strong>
+                          {activeItem.programs.length > 0
+                            ? activeItem.programs.join(', ')
+                            : '미연계'}
+                        </strong>
+                      </dd>
+                    </div>
+                  </dl>
+                </section>
+
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">
+                    <Users size={15} /> 사후관리 진행 현황
+                  </h4>
+                  <div className="linkage-stepper">
+                    {getProgressSteps(activeItem).map((step) => (
+                      <div key={step.key} className={`linkage-step-item state-${step.state}`}>
+                        <div className="linkage-step-circle">
+                          {step.state !== 'pending' ? '✓' : ''}
+                        </div>
+                        <span className="linkage-step-label">{step.label}</span>
+                        <small className="linkage-step-sub">{step.statusText}</small>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="linkage-panel-section">
+                  <div className="linkage-sec-head-between">
+                    <h4 className="linkage-sec-title">
+                      <History size={15} /> 최근 활동 이력
+                    </h4>
+                    <button
+                      type="button"
+                      className="linkage-more-link"
+                      onClick={() => setDetailTab('history')}
+                    >
+                      더보기 &gt;
+                    </button>
+                  </div>
+
+                  <ul className="linkage-activity-list">
+                    {activeHistoryLogs.slice(0, 3).map((log) => (
+                      <li key={log.id}>
+                        <i style={{ backgroundColor: log.color }} />
+                        <span className="date">{log.date}</span>
+                        <span className="desc">{log.text}</span>
+                      </li>
+                    ))}
+                    {activeHistoryLogs.length === 0 && (
+                      <li className="empty-log">등록된 최근 활동 이력이 없습니다.</li>
+                    )}
+                  </ul>
+                </section>
+              </div>
+            )}
+
+            {/* 탭 2: 사후관리 이력 */}
+            {detailTab === 'history' && (
+              <div className="linkage-panel-body">
+                <form className="linkage-panel-form" onSubmit={handleAddPanelActivity}>
+                  <label>
+                    활동 일자
+                    <input
+                      type="date"
+                      value={activityDraft.consulted_at}
+                      onChange={(e) =>
+                        setActivityDraft((prev) => ({ ...prev, consulted_at: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    상담 / 사후관리 활동 내용
+                    <input
+                      type="text"
+                      placeholder="예: 취업 상담 - 취업 준비 현황 확인"
+                      value={activityDraft.content}
+                      onChange={(e) =>
+                        setActivityDraft((prev) => ({ ...prev, content: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <button type="submit" className="linkage-btn-primary" style={{ width: '100%' }}>
+                    활동 이력 추가
+                  </button>
+                </form>
+
+                <ul className="linkage-activity-list" style={{ marginTop: '14px' }}>
+                  {activeHistoryLogs.map((log) => (
+                    <li key={log.id}>
+                      <i style={{ backgroundColor: log.color }} />
+                      <span className="date">{log.date}</span>
+                      <span className="desc">{log.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* 탭 3: 서류 관리 */}
+            {detailTab === 'docs' && (
+              <div className="linkage-panel-body">
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">서류 제출 상태 변경</h4>
+                  <div className="linkage-segmented-group">
+                    {LINKAGE_DOC_STATUSES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={activeItem.docStatus === st ? 'active' : ''}
+                        onClick={() => onUpdateLinkageInline(activeItem.raw, { doc_status: st })}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">제출 서류 체크리스트</h4>
+                  <div className="linkage-checklist">
+                    {[
+                      ['completion_cert', '청년도전지원사업 수료확인서'],
+                      ['linkage_form', '사후연계 프로그램 신청서'],
+                      ['job_reg_cert', '워크넷 구직등록확인증'],
+                      ['evidence_doc', '취업 / 직업훈련 증빙서류']
+                    ].map(([key, label]) => {
+                      const checked = Boolean(activeItem.checklist?.[key]);
+                      return (
+                        <label key={key} className="linkage-check-row">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const nextChecklist = {
+                                ...activeItem.checklist,
+                                [key]: !checked
+                              };
+                              onUpdateLinkageInline(activeItem.raw, { checklist: nextChecklist });
+                            }}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* 탭 4: 취업 현황 및 연계 프로그램 */}
+            {detailTab === 'employment' && (
+              <div className="linkage-panel-body">
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">취업 현황</h4>
+                  <div className="linkage-segmented-group">
+                    {LINKAGE_EMP_STATUSES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={activeItem.empStatus === st ? 'active' : ''}
+                        onClick={() =>
+                          onUpdateLinkageInline(activeItem.raw, { employment_status: st })
+                        }
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">사후관리 연계 프로그램 (다중 선택)</h4>
+                  <div className="linkage-prog-picker-grid">
+                    {LINKAGE_SELECTABLE_PROGRAMS.map((prog) => {
+                      const active = activeItem.programs.includes(prog);
+                      return (
+                        <button
+                          key={prog}
+                          type="button"
+                          className={`linkage-prog-pick-btn ${active ? 'active' : ''}`}
+                          onClick={() => handleToggleProgramForActive(prog)}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {prog}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', marginTop: '8px' }}>
+                    <input
+                      type="text"
+                      placeholder="기타 프로그램 직접 추가"
+                      value={customProgInput}
+                      onChange={(e) => setCustomProgInput(e.target.value)}
+                      style={{ flex: 1, padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                    />
+                    <button type="button" className="secondary" onClick={handleAddCustomProgramForActive}>
+                      추가
+                    </button>
+                  </div>
+                </section>
+
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">관리 상태</h4>
+                  <div className="linkage-segmented-group">
+                    <button
+                      type="button"
+                      className={!activeItem.completed ? 'active' : ''}
+                      onClick={() => onUpdateLinkageInline(activeItem.raw, { completed: false })}
+                    >
+                      관리 중
+                    </button>
+                    <button
+                      type="button"
+                      className={activeItem.completed ? 'active' : ''}
+                      onClick={() => onUpdateLinkageInline(activeItem.raw, { completed: true })}
+                    >
+                      관리 완료
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {/* 탭 5: 특이사항 */}
+            {detailTab === 'note' && (
+              <div className="linkage-panel-body">
+                <section className="linkage-panel-section">
+                  <h4 className="linkage-sec-title">특이사항 메모</h4>
+                  <textarea
+                    rows={5}
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    placeholder="상담 특이사항, 취업처 정보, 후속 조치 사항을 입력하세요."
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      border: '1px solid #cbd5e1',
+                      resize: 'vertical'
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => onDeleteRow('consultations', activeItem.id)}
+                    >
+                      대상자 삭제
+                    </button>
+                    <button
+                      type="button"
+                      className="linkage-btn-primary"
+                      onClick={() => onUpdateLinkageInline(activeItem.raw, { note: noteDraft })}
+                    >
+                      특이사항 저장
+                    </button>
+                  </div>
+                </section>
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
   );
 }
 
