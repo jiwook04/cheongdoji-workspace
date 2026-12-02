@@ -8,6 +8,15 @@ import {
   GraduationCap,
   Link2,
   ChartNoAxesCombined,
+  MessageSquareText,
+  MessageSquare,
+  MessageCircle,
+  Image as ImageIcon,
+  Send,
+  CornerDownRight,
+  Copy,
+  Check,
+  Printer,
   Plus,
   Search,
   RefreshCw,
@@ -28,12 +37,20 @@ import {
   Trash2,
   ArrowUpDown,
   LogOut,
+  Eye,
+  Save,
   Pencil,
   FileText,
   Clock,
   CheckCircle2,
   Sparkles,
-  Award
+  Award,
+  Briefcase,
+  Building2,
+  BookOpen,
+  Compass,
+  Rocket,
+  FileX2
 } from 'lucide-react';
 import AuthScreen from './AuthScreen';
 
@@ -48,6 +65,8 @@ const nav = [
   ['attendance', '출결 관리', ClipboardCheck],
   ['consultations', '사후연계', Link2],
   ['followups', '사후관리', GraduationCap],
+  ['guides', '참여자 안내', MessageSquareText],
+  ['board', '게시판', MessageSquare],
   ['managers', '담당자 관리', UserCheck],
   ['stats', '성과 통계', ChartNoAxesCombined],
   ['settings', '사이트 설정', Settings]
@@ -64,15 +83,17 @@ const LINKAGE_PROGRAM_NONE = '없음';
 const LINKAGE_PROGRAM_PRESETS = [
   '없음',
   '국민취업지원제도',
-  '미래내일 일경험',
   '직업훈련',
-  '구직자 도약 패키지'
+  '미래내일 일경험',
+  '구직자 도약 패키지',
+  '취업'
 ];
 const LINKAGE_SELECTABLE_PROGRAMS = [
   '국민취업지원제도',
-  '미래내일 일경험',
   '직업훈련',
-  '구직자 도약 패키지'
+  '미래내일 일경험',
+  '구직자 도약 패키지',
+  '취업'
 ];
 
 const LINKAGE_DOC_STATUSES = ['서류 제출전', '서류 제출완료'];
@@ -94,7 +115,8 @@ const PROGRAM_PALETTE = {
   '국민취업지원제도': { bg: '#E4E8FA', text: '#1E40AF', border: '#A5B4FC' },
   '미래내일 일경험': { bg: '#F9E8C7', text: '#92400E', border: '#FCD34D' },
   '직업훈련': { bg: '#DDF1DF', text: '#166534', border: '#86EFAC' },
-  '구직자 도약 패키지': { bg: '#F4DDE2', text: '#9F1239', border: '#FDA4AF' }
+  '구직자 도약 패키지': { bg: '#F4DDE2', text: '#9F1239', border: '#FDA4AF' },
+  '취업': { bg: '#DCEEFB', text: '#0C4A6E', border: '#7DD3FC' }
 };
 
 const DOC_STATUS_PALETTE = {
@@ -110,8 +132,8 @@ const getDocStatusStyle = (statusVal) =>
   };
 
 const MANAGER_ROLE_PALETTE = {
-  '선임매니저': { bg: '#F5DFE9', text: '#9D174D', border: '#F9A8D4' },
-  '선임 매니저': { bg: '#F5DFE9', text: '#9D174D', border: '#F9A8D4' },
+  '선임매니저': { bg: '#F3E8FF', text: '#6B21A8', border: '#D8B4FE' },
+  '선임 매니저': { bg: '#F3E8FF', text: '#6B21A8', border: '#D8B4FE' },
   '매니저': { bg: '#DDF0F8', text: '#0369A1', border: '#7DD3FC' }
 };
 
@@ -374,6 +396,42 @@ const getParticipantStatusStyle = (statusVal) => {
   );
 };
 
+const PARTICIPANT_YEAR_PALETTE = {
+  '2025': { bg: '#E2E8F0', text: '#334155', border: '#CBD5E1' },
+  '2026': { bg: '#DCEBFA', text: '#1E3A8A', border: '#93C5FD' },
+  '2027': { bg: '#D9F0EC', text: '#115E59', border: '#5EEAD4' },
+  '2028': { bg: '#FCE6D5', text: '#9A3412', border: '#FDBA74' }
+};
+
+const getParticipantYearStyle = (yearVal) => {
+  const y = String(yearVal || '').replace(/[^0-9]/g, '').trim();
+  if (PARTICIPANT_YEAR_PALETTE[y]) return PARTICIPANT_YEAR_PALETTE[y];
+  if (!y) return { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' };
+  let hash = 0;
+  for (let i = 0; i < y.length; i += 1) {
+    hash = (hash * 31 + y.charCodeAt(i)) >>> 0;
+  }
+  return COHORT_PALETTE[hash % COHORT_PALETTE.length];
+};
+
+const CLOSE_COUNSELING_MAX_BY_TYPE = {
+  '장기': 20,
+  '중기': 12,
+  '단기': 2
+};
+
+const normalizeCloseCounselingLogs = (rawLogs) => {
+  if (!Array.isArray(rawLogs)) return [];
+  return rawLogs
+    .map((item, idx) => ({
+      id: item?.id || `cc_${idx}_${Date.now()}`,
+      date: normalizeDateInput(item?.date || '') || String(item?.date || '').trim(),
+      content: String(item?.content || '').trim(),
+      manager: String(item?.manager || '').trim()
+    }))
+    .filter((item) => item.date || item.content || item.manager);
+};
+
 const parseParticipantMeta = (record) => {
   let parsed = {};
   if (record?.memo && typeof record.memo === 'string') {
@@ -393,7 +451,11 @@ const parseParticipantMeta = (record) => {
     ? String(new Date(record.created_at).getFullYear())
     : today.slice(0, 4);
 
-  const rawYear = String(record?.year || parsed.year || createdYear || today.slice(0, 4)).trim();
+  const rawYear = String(
+    record?.program_year || record?.year || parsed.year || createdYear || today.slice(0, 4)
+  )
+    .replace(/[^0-9]/g, '')
+    .trim();
   const year = /^\d{4}$/.test(rawYear) ? rawYear : today.slice(0, 4);
   const rawType = String(record?.program_type || parsed.program_type || parsed.type || '단기').trim();
   const program_type = PARTICIPANT_TYPE_OPTIONS.includes(rawType) ? rawType : '단기';
@@ -404,26 +466,51 @@ const parseParticipantMeta = (record) => {
       ? String(record.memo)
       : '';
 
+  const first_consult_date =
+    normalizeDateInput(record?.first_consult_date || parsed.first_consult_date || '') || '';
+  const completion_date =
+    normalizeDateInput(record?.completion_date || parsed.completion_date || '') || '';
+  const close_counseling_logs = normalizeCloseCounselingLogs(parsed.close_counseling_logs);
+
   return {
     year,
     program_type,
-    note
+    note,
+    first_consult_date,
+    completion_date,
+    close_counseling_logs
   };
 };
 
 const buildParticipantPayload = (srcForm, existingRow = null) => {
-  const yearVal = /^\d{4}$/.test(String(srcForm.year || '').trim())
-    ? String(srcForm.year).trim()
+  const existingMeta = existingRow ? parseParticipantMeta(existingRow) : {};
+  const yearVal = /^\d{4}$/.test(String(srcForm.year || '').replace(/[^0-9]/g, '').trim())
+    ? String(srcForm.year).replace(/[^0-9]/g, '').trim()
     : today.slice(0, 4);
   const typeVal = PARTICIPANT_TYPE_OPTIONS.includes(srcForm.program_type)
     ? srcForm.program_type
     : '단기';
   const noteVal = String(srcForm.memo ?? '').trim();
+  const firstConsultVal =
+    srcForm.first_consult_date !== undefined
+      ? normalizeDateInput(srcForm.first_consult_date)
+      : existingMeta.first_consult_date || '';
+  const completionVal =
+    srcForm.completion_date !== undefined
+      ? normalizeDateInput(srcForm.completion_date)
+      : existingMeta.completion_date || '';
+  const closeLogsVal =
+    srcForm.close_counseling_logs !== undefined
+      ? normalizeCloseCounselingLogs(srcForm.close_counseling_logs)
+      : existingMeta.close_counseling_logs || [];
 
   const memoJson = JSON.stringify({
     year: yearVal,
     program_type: typeVal,
-    note: noteVal
+    note: noteVal,
+    first_consult_date: firstConsultVal,
+    completion_date: completionVal,
+    close_counseling_logs: closeLogsVal
   });
 
   return {
@@ -683,8 +770,98 @@ const parseFollowupDates = (record) => {
   };
 };
 
+const FOLLOWUP_STATUS_FILTERS = [
+  { key: 'ALL', label: '사후관리 현황 전체' },
+  { key: '0', label: '0/3회 완료 (0%)' },
+  { key: '1', label: '1/3회 완료 (33%)' },
+  { key: '2', label: '2/3회 완료 (67%)' },
+  { key: '3', label: '3/3회 완료 (100%)' },
+  { key: 'DUE_SOON', label: '사후관리 필요 (예정일 도래/경과)' }
+];
+
+const addOneMonthDate = (dateStr) => {
+  const norm = normalizeDateInput(dateStr);
+  if (!norm) return '';
+  const [y, m, d] = norm.split('-').map(Number);
+  const nextMonthDate = new Date(y, m, d);
+  const targetMonth = m % 12;
+  if (nextMonthDate.getMonth() !== targetMonth) {
+    nextMonthDate.setDate(0);
+  }
+  return formatLocalDate(nextMonthDate);
+};
+
+const formatSlashYMD = (dateStr) => {
+  const norm = normalizeDateInput(dateStr);
+  return norm ? norm.replace(/-/g, '/') : '-';
+};
+
+const parseFollowupRecord = (record) => {
+  let parsed = {};
+  if (record?.memo && typeof record.memo === 'string') {
+    const trimmed = record.memo.trim();
+    if (trimmed.startsWith('{')) {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        parsed = { note: trimmed };
+      }
+    } else if (trimmed) {
+      parsed = { note: trimmed };
+    }
+  } else if (record?.memo && typeof record.memo === 'object') {
+    parsed = record.memo;
+  }
+
+  const program_type = PARTICIPANT_TYPE_OPTIONS.includes(parsed.program_type)
+    ? parsed.program_type
+    : '단기';
+  const rawProgSource = parsed.programs !== undefined ? parsed.programs : parsed.program || '';
+  const programs = parseProgramsList(rawProgSource);
+  const program = formatProgramsDisplay(programs);
+
+  const round1_date = normalizeDateInput(parsed.round1_date || '');
+  const round2_date = normalizeDateInput(parsed.round2_date || '');
+  const round3_date = normalizeDateInput(parsed.round3_date || '');
+
+  const dateRoundsCount = [round1_date, round2_date, round3_date].filter(Boolean).length;
+  const completedCount =
+    parsed.completed_count !== undefined && parsed.completed_count !== null && parsed.completed_count !== ''
+      ? Math.min(3, Math.max(0, Number(parsed.completed_count) || 0))
+      : dateRoundsCount;
+
+  const percentMap = { 0: 0, 1: 33, 2: 67, 3: 100 };
+  const progressPercent = percentMap[completedCount] ?? 0;
+
+  const latest_date =
+    normalizeDateInput(parsed.latest_date || '') ||
+    [round1_date, round2_date, round3_date].filter(Boolean).sort().slice(-1)[0] ||
+    normalizeDateInput(record?.activity_date || '') ||
+    '';
+
+  const next_due_date = latest_date
+    ? normalizeDateInput(parsed.next_due_date || '') || addOneMonthDate(latest_date)
+    : '';
+
+  return {
+    participant_name: record?.participant_name || parsed.participant_name || '',
+    cohort: record?.cohort || parsed.cohort || '1기',
+    program_type,
+    programs,
+    program,
+    round1_date,
+    round2_date,
+    round3_date,
+    completedCount,
+    progressPercent,
+    latest_date,
+    next_due_date,
+    note: parsed.note !== undefined ? String(parsed.note) : String(record?.activity_name || '')
+  };
+};
+
 const emptyForms = {
-  participants: { name: '', year: today.slice(0, 4), cohort: '1기', program_type: '단기', status: '참여중', memo: '' },
+  participants: { name: '', year: today.slice(0, 4), cohort: '1기', program_type: '단기', status: '참여중', first_consult_date: '', completion_date: '', memo: '' },
   schedules: {
     title: '',
     category: '프로그램',
@@ -841,12 +1018,13 @@ function App() {
     managers: false
   });
 
-  // 참여자 관리 정렬 (priorityRules: [{ key, direction }])
+  // 참여자 관리 정렬 (priorityRules: [{ key, direction }]) - 페이지 이동 시에도 유지
   const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
   const [participantBatchRules, setParticipantBatchRules] = useState([
     { key: 'name', direction: 'asc' }
   ]);
   const [participantBatchSortActive, setParticipantBatchSortActive] = useState(false);
+  const [participantBatchOpen, setParticipantBatchOpen] = useState(false);
 
   // 사후연계 정렬
   const [linkageSort, setLinkageSort] = useState({ key: 'name', direction: 'asc' });
@@ -1168,6 +1346,8 @@ function App() {
         cohort: '1기',
         program_type: '단기',
         status: '참여중',
+        first_consult_date: '',
+        completion_date: '',
         memo: ''
       });
     } else {
@@ -1264,6 +1444,8 @@ function App() {
         cohort: r.cohort || '1기',
         program_type: pMeta.program_type,
         status: normalizeParticipantStatus(r.status || '참여중'),
+        first_consult_date: pMeta.first_consult_date || '',
+        completion_date: pMeta.completion_date || '',
         memo: pMeta.note
       });
     } else {
@@ -1475,6 +1657,18 @@ function App() {
           ? normalizeParticipantStatus(patchFields.status)
           : normalizeParticipantStatus(row.status),
       year: patchFields.year !== undefined ? patchFields.year : currentMeta.year,
+      first_consult_date:
+        patchFields.first_consult_date !== undefined
+          ? patchFields.first_consult_date
+          : currentMeta.first_consult_date,
+      completion_date:
+        patchFields.completion_date !== undefined
+          ? patchFields.completion_date
+          : currentMeta.completion_date,
+      close_counseling_logs:
+        patchFields.close_counseling_logs !== undefined
+          ? patchFields.close_counseling_logs
+          : currentMeta.close_counseling_logs,
       memo: patchFields.memo !== undefined ? patchFields.memo : currentMeta.note
     };
     const updatedPayload = buildParticipantPayload(mergedForm, row);
@@ -1542,38 +1736,106 @@ function App() {
     await load(currentUserId);
   };
 
-  // [사후관리] 셀 직접 수정 핸들러 (기수, 유형, 사후연계 프로그램 다중선택, 1차/2차/3차 일자)
-  const updateFollowupRowInline = async (row, patchMeta) => {
-    if (!supabase || !row?.id) return;
-    const currentMeta = parseFollowupDates(row);
-    const pName = currentMeta.participant_name || resolveParticipantName(row);
-    const basePrograms =
-      currentMeta.programs.length > 0
-        ? currentMeta.programs
-        : getLinkedProgramsForParticipant(pName, currentMeta.program);
+  // [사후관리] 행 수정 핸들러 (상세보기 저장 및 횟수/일자/메모 반영)
+  const updateFollowupRowInline = async (rowOrId, patchMeta = {}) => {
+    if (!supabase || !currentUserId) return;
+    const targetRow =
+      typeof rowOrId === 'object' && rowOrId !== null
+        ? rowOrId
+        : (rows.followups || []).find((item) => item.id === rowOrId);
+    if (!targetRow?.id) return;
 
-    const nextPrograms =
+    const currentParsed = parseFollowupRecord(targetRow);
+    const currentDates = parseFollowupDates(targetRow);
+    const pName =
+      patchMeta.participant_name !== undefined
+        ? String(patchMeta.participant_name || '').trim()
+        : currentDates.participant_name || resolveParticipantName(targetRow);
+
+    const matchedParticipant = findParticipantRecord(pName);
+    const nextCohort =
+      patchMeta.cohort !== undefined
+        ? String(patchMeta.cohort || '1기').trim()
+        : matchedParticipant?.cohort || currentDates.cohort || '1기';
+
+    const nextType =
+      patchMeta.program_type !== undefined
+        ? patchMeta.program_type
+        : matchedParticipant
+        ? parseParticipantMeta(matchedParticipant).program_type
+        : currentDates.program_type || '단기';
+
+    const basePrograms =
       patchMeta.programs !== undefined
         ? parseProgramsList(patchMeta.programs)
         : patchMeta.program !== undefined
         ? parseProgramsList(patchMeta.program)
-        : basePrograms;
-    const nextProgramDisplay = formatProgramsDisplay(nextPrograms);
+        : currentDates.programs.length > 0
+        ? currentDates.programs
+        : getLinkedProgramsForParticipant(pName, currentDates.program);
 
-    const nextMeta = {
-      ...currentMeta,
-      ...patchMeta,
-      programs: nextPrograms,
-      program: nextProgramDisplay
+    const nextProgramDisplay = formatProgramsDisplay(basePrograms);
+
+    const nextCompletedCount =
+      patchMeta.completedCount !== undefined && patchMeta.completedCount !== null
+        ? Math.min(3, Math.max(0, Number(patchMeta.completedCount) || 0))
+        : currentParsed.completedCount;
+
+    const nextRound1 =
+      patchMeta.round1_date !== undefined
+        ? normalizeDateInput(patchMeta.round1_date)
+        : currentDates.round1_date;
+    const nextRound2 =
+      patchMeta.round2_date !== undefined
+        ? normalizeDateInput(patchMeta.round2_date)
+        : currentDates.round2_date;
+    const nextRound3 =
+      patchMeta.round3_date !== undefined
+        ? normalizeDateInput(patchMeta.round3_date)
+        : currentDates.round3_date;
+
+    const nextLatestDate =
+      patchMeta.latest_date !== undefined
+        ? normalizeDateInput(patchMeta.latest_date)
+        : currentParsed.latest_date ||
+          nextRound3 ||
+          nextRound2 ||
+          nextRound1 ||
+          normalizeDateInput(targetRow.activity_date || '');
+
+    const nextDueDate = nextLatestDate
+      ? patchMeta.next_due_date !== undefined
+        ? normalizeDateInput(patchMeta.next_due_date) || addOneMonthDate(nextLatestDate)
+        : addOneMonthDate(nextLatestDate)
+      : '';
+
+    const nextNote =
+      patchMeta.note !== undefined ? String(patchMeta.note) : String(currentDates.note || '');
+
+    const memoObj = {
+      participant_name: pName,
+      cohort: nextCohort,
+      program_type: nextType,
+      programs: basePrograms,
+      program: nextProgramDisplay,
+      completed_count: nextCompletedCount,
+      latest_date: nextLatestDate,
+      next_due_date: nextDueDate,
+      round1_date: nextRound1,
+      round2_date: nextRound2,
+      round3_date: nextRound3,
+      note: nextNote
     };
-    const latestDate =
-      nextMeta.round3_date || nextMeta.round2_date || nextMeta.round1_date || row.activity_date || today;
+
     const updatedPayload = {
-      activity_date: latestDate,
-      activity_name: nextMeta.note || '사후관리',
-      memo: JSON.stringify(nextMeta)
+      participant_id: matchedParticipant?.id || targetRow.participant_id || null,
+      activity_date: nextLatestDate || targetRow.activity_date || today,
+      activity_name: nextNote || '사후관리',
+      status: patchMeta.actorName || targetRow.status || '참여',
+      memo: JSON.stringify(memoObj)
     };
-    let q = supabase.from('followups').update(updatedPayload).eq('id', row.id);
+
+    let q = supabase.from('followups').update(updatedPayload).eq('id', targetRow.id);
     if (currentUserId) q = q.eq('user_id', currentUserId);
     const { error: upErr } = await q;
     if (upErr) {
@@ -1582,7 +1844,6 @@ function App() {
     }
     await load(currentUserId);
   };
-
   const remove = async (id) => {
     if (!id || !supabase) return;
     const table = tableByPage[page];
@@ -1680,15 +1941,20 @@ function App() {
     await load(currentUserId);
   };
 
-  // [사후관리] DB 일괄 연동 시 [사후연계]에 입력된 [사후연계 프로그램]까지 한번에 연동
+  // [사후관리] DB 일괄 연동 시 [수료] 및 [장기수료] 참여자 기준으로 연동 + [사후연계] 프로그램 연동
   const handleBulkSyncFollowupFromParticipants = async () => {
     if (!supabase || !currentUserId) {
       setError('로그인 정보가 확인되지 않아 일괄 연동을 진행할 수 없습니다.');
       return;
     }
-    const participantsList = rows.participants || [];
-    if (!participantsList.length) {
-      setError('참여자 관리에 등록된 참여자가 없습니다.');
+    const allP = rows.participants || [];
+    const completedParticipants = allP.filter((p) => {
+      const rawSt = String(p?.status || '').trim();
+      const normSt = normalizeParticipantStatus(rawSt);
+      return rawSt === '수료' || rawSt === '장기수료' || normSt === '수료' || normSt === '장기수료';
+    });
+    if (!completedParticipants.length) {
+      setError('사후관리 연동 대상인 [수료] 또는 [장기수료] 참여자가 없습니다.');
       return;
     }
 
@@ -1718,7 +1984,7 @@ function App() {
     const toInsert = [];
     const toUpdate = [];
 
-    participantsList.forEach((p) => {
+    completedParticipants.forEach((p) => {
       const cleanName = String(p.name || '').trim().toLowerCase();
       if (!cleanName) return;
       const pMeta = parseParticipantMeta(p);
@@ -1784,14 +2050,19 @@ function App() {
       }
     }
 
-    for (const item of toUpdate) {
-      const { error: upErr } = await supabase
-        .from('followups')
-        .update(item.payload)
-        .eq('id', item.id)
-        .eq('user_id', currentUserId);
-      if (upErr) {
-        setError(upErr.message);
+    if (toUpdate.length) {
+      const updateResults = await Promise.all(
+        toUpdate.map((item) =>
+          supabase
+            .from('followups')
+            .update(item.payload)
+            .eq('id', item.id)
+            .eq('user_id', currentUserId)
+        )
+      );
+      const firstUpdateErr = updateResults.find((res) => res?.error)?.error;
+      if (firstUpdateErr) {
+        setError(firstUpdateErr.message);
         return;
       }
     }
@@ -2405,16 +2676,149 @@ function App() {
                 openEdit(r);
               }}
             />
+          ) : page === 'guides' ? (
+            <ParticipantGuidesSection
+              supabase={supabase}
+              currentUserName={currentUserName}
+            />
+          ) : page === 'board' ? (
+            <ManagerBoardSection
+              supabase={supabase}
+              managers={rows.managers || []}
+              currentUserName={currentUserName}
+              currentUserRole={currentUserRole}
+              currentUserId={currentUserId}
+              currentUserEmail={session?.user?.email || ''}
+            />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
               pageTitle={pageTitle}
               participants={rows.participants || []}
               consultations={rows.consultations || []}
               cohortOptions={cohortOptions}
+              currentUserName={currentUserName}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
+              batchSortOpen={participantBatchOpen}
+              onToggleBatchSort={() => setParticipantBatchOpen((prev) => !prev)}
+              batchRules={participantBatchRules}
+              batchSortActive={participantBatchSortActive}
+              onApplyBatchRules={applyParticipantBatchRules}
+              onResetBatchRules={() => {
+                setParticipantBatchRules([{ key: 'name', direction: 'asc' }]);
+                setParticipantBatchSortActive(false);
+              }}
               onOpenNew={openNew}
               onOpenEdit={(r) => openEdit(r, 'participants')}
               onDeleteRow={remove}
               onUpdateInline={updateParticipantRowInline}
+              selectMode={selectMode}
+              selectedIds={selectedIds}
+              onToggleSelectMode={toggleSelectMode}
+              onToggleSelectId={toggleSelectId}
+              onToggleSelectAllRows={toggleSelectAllRows}
+              onBulkDeleteRows={handleBulkDeleteRows}
+            />
+          ) : page === 'consultations' ? (
+            <LinkageManagementSection
+              pageTitle={pageTitle}
+              rows={filtered}
+              allConsultations={rows.consultations || []}
+              allParticipants={rows.participants || []}
+              cohortOptions={cohortOptions}
+              participantName={participantName}
+              getParticipantType={(nameVal, fallbackType) =>
+                getParticipantTypeForName(nameVal, fallbackType)
+              }
+              onOpenNew={openNew}
+              onBulkSync={handleBulkSyncLinkageFromParticipants}
+              batchSortOpen={batchSortOpen.consultations}
+              onToggleBatchSort={() =>
+                setBatchSortOpen((prev) => ({
+                  ...prev,
+                  consultations: !prev.consultations
+                }))
+              }
+              batchRules={linkageBatchRules}
+              batchSortActive={linkageBatchSortActive}
+              onApplyBatchRules={applyLinkageBatchRules}
+              onResetBatchRules={() => {
+                setLinkageBatchRules([{ key: 'name', direction: 'asc' }]);
+                setLinkageBatchSortActive(false);
+              }}
+              selectedIds={selectedIds}
+              onToggleSelectId={toggleSelectId}
+              onToggleSelectAllRows={toggleSelectAllRows}
+              onBulkDeleteRows={handleBulkDeleteRows}
+              linkageSort={linkageSort}
+              onSortLinkage={handleLinkageSort}
+              onEdit={openEdit}
+              onDelete={remove}
+              onUpdateLinkageInline={updateLinkageRowInline}
+              onToggleLinkageCompleted={(row) => {
+                const m = parseLinkageMeta(row);
+                updateLinkageRowInline(row, { completed: !m.completed });
+              }}
+              onChangeLinkageDocStatus={(row, nextStatus) => {
+                updateLinkageRowInline(row, { doc_status: nextStatus });
+              }}
+            />
+          ) : page === 'followups' ? (
+            <FollowupManagementSection
+              pageTitle={pageTitle}
+              rows={rows.followups}
+              allFollowups={rows.followups}
+              allParticipants={rows.participants}
+              allConsultations={rows.consultations}
+              cohortOptions={cohortOptions}
+              currentUserName={currentUserName}
+              batchSortOpen={Boolean(batchSortOpen.followups)}
+              onToggleBatchSort={() =>
+                setBatchSortOpen((prev) => ({
+                  ...prev,
+                  followups: !prev.followups
+                }))
+              }
+              batchRules={followupBatchRules}
+              batchSortActive={followupBatchSortActive}
+              onApplyBatchRules={applyFollowupBatchRules}
+              onResetBatchRules={() => {
+                setFollowupBatchRules([{ key: 'name', direction: 'asc' }]);
+                setFollowupBatchSortActive(false);
+              }}
+              selectedIds={selectedIds}
+              onToggleSelectId={toggleSelectId}
+              onToggleSelectAllRows={toggleSelectAllRows}
+              onBulkDeleteRows={handleBulkDeleteRows}
+              onOpenNew={openNew}
+              onBulkSync={handleBulkSyncFollowupFromParticipants}
+              onUpdateFollowupRow={updateFollowupRowInline}
+            />
+          ) : page === 'managers' ? (
+            <ManagerManagementSection
+              pageTitle={pageTitle}
+              managers={rows.managers || []}
+              participants={rows.participants || []}
+              currentUserName={currentUserName}
+              currentUserEmail={session.user?.email || ''}
+              currentUserId={currentUserId}
+              batchSortOpen={batchSortOpen.managers}
+              onToggleBatchSort={() =>
+                setBatchSortOpen((prev) => ({
+                  ...prev,
+                  managers: !prev.managers
+                }))
+              }
+              batchRules={managerBatchRules}
+              batchSortActive={managerBatchSortActive}
+              onApplyBatchRules={applyManagerBatchRules}
+              onResetBatchRules={() => {
+                setManagerBatchRules([{ key: 'name', direction: 'asc' }]);
+                setManagerBatchSortActive(false);
+              }}
+              onOpenNew={openNew}
+              onOpenEdit={(r) => openEdit(r, 'managers')}
+              onDeleteRow={remove}
               selectMode={selectMode}
               selectedIds={selectedIds}
               onToggleSelectMode={toggleSelectMode}
@@ -2435,8 +2839,6 @@ function App() {
                       ? '참여자별 출결 내역을 표에서 직접 눌러 수정하거나 확인합니다.'
                       : page === 'consultations'
                       ? '기수·유형·사후연계 프로그램(다중 선택)·서류 제출 상태·특이사항·완료 여부를 표에서 직접 눌러 수정합니다.'
-                      : page === 'managers'
-                      ? '선임 매니저와 매니저 명단을 등록하고 열 기준으로 정렬합니다.'
                       : '기수·유형·사후연계 프로그램(다중 선택) 및 1차·2차·3차 사후관리 일자를 표에서 직접 눌러 수정합니다.'}
                   </p>
                 </div>
@@ -2578,22 +2980,6 @@ function App() {
                 />
               )}
 
-              {page === 'managers' && batchSortOpen.managers && (
-                <PriorityBatchSortBar
-                  columns={[
-                    { key: 'name', label: '담당자명', type: 'default' },
-                    { key: 'role', label: '담당역할', type: 'default' }
-                  ]}
-                  rules={managerBatchRules}
-                  active={managerBatchSortActive}
-                  onChange={applyManagerBatchRules}
-                  onReset={() => {
-                    setManagerBatchRules([{ key: 'name', direction: 'asc' }]);
-                    setManagerBatchSortActive(false);
-                  }}
-                />
-              )}
-
               <DataTable
                 page={page}
                 rows={filtered}
@@ -2619,8 +3005,6 @@ function App() {
                 selectedIds={selectedIds}
                 onToggleSelectId={toggleSelectId}
                 onToggleSelectAllRows={toggleSelectAllRows}
-                managerSort={managerSort}
-                onSortManager={handleManagerSort}
                 linkageSort={linkageSort}
                 onSortLinkage={handleLinkageSort}
                 onUpdateLinkageInline={updateLinkageRowInline}
@@ -2640,6 +3024,7 @@ function App() {
               />
             </>
           )}
+
 
           {loading && (
             <div className="loading">
@@ -3058,7 +3443,7 @@ function App() {
                         >
                           {PARTICIPANT_YEAR_OPTIONS.map((yr) => (
                             <option key={yr} value={yr}>
-                              {yr}년
+                              {yr}
                             </option>
                           ))}
                         </select>
@@ -3088,6 +3473,26 @@ function App() {
                             </option>
                           ))}
                         </select>
+                      </label>
+                      <label>
+                        초기 상담일 (연/월/일)
+                        <input
+                          type="date"
+                          value={form.first_consult_date || ''}
+                          onChange={(e) =>
+                            setForm({ ...form, first_consult_date: e.target.value })
+                          }
+                        />
+                      </label>
+                      <label>
+                        최종 수료일 (연/월/일)
+                        <input
+                          type="date"
+                          value={form.completion_date || ''}
+                          onChange={(e) =>
+                            setForm({ ...form, completion_date: e.target.value })
+                          }
+                        />
                       </label>
                       <label className="wide">
                         참여 상태
@@ -4044,8 +4449,10 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   useEffect(() => {
     if (dashConfig.recruit_default_cohort && cohortKeys.includes(dashConfig.recruit_default_cohort)) {
       setSelectedCohort(dashConfig.recruit_default_cohort);
+    } else if (cohortKeys.length > 0 && !cohortKeys.includes(selectedCohort)) {
+      setSelectedCohort(cohortKeys[0]);
     }
-  }, [dashConfig.recruit_default_cohort]);
+  }, [dashConfig.recruit_default_cohort, cohortKeys, selectedCohort]);
 
   const sortedNotices = useMemo(() => {
     const list = [...(dashConfig.notices || [])];
@@ -4100,6 +4507,7 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   const hasBannerImage = Boolean(dashConfig.banner_image);
 
   const [selectedChartYear, setSelectedChartYear] = useState('all');
+const [hoveredCohort, setHoveredCohort] = useState(null);
 
   const availableParticipantYears = useMemo(() => {
     const yearSet = new Set(PARTICIPANT_YEAR_OPTIONS);
@@ -5187,7 +5595,7 @@ function DataTable({
       ? cohortOptions
       : PARTICIPANT_COHORT_OPTIONS;
 
-  const renderInlineCohortSelect = (cohortVal, onChangeCohort) => {
+  const renderInlineCohortSelect = (cohortVal, onChangeCohort, isSquare = false) => {
     const safeCohort = cohortVal || '1기';
     const st = getCohortStyle(safeCohort);
     const optionsList = effectiveCohortOptions.includes(safeCohort)
@@ -5204,12 +5612,14 @@ function DataTable({
           backgroundColor: st.bg,
           color: st.text,
           border: `1px solid ${st.border}`,
-          borderRadius: '999px',
-          padding: '3px 10px',
-          fontWeight: 700,
-          fontSize: '14px',
+          borderRadius: isSquare ? 'var(--radius-control, 4px)' : '999px',
+          padding: isSquare ? '2px 8px' : '3px 10px',
+          fontWeight: 600,
+          fontSize: isSquare ? '13px' : '14px',
           cursor: 'pointer',
-          textAlign: 'center'
+          textAlign: 'center',
+          height: isSquare ? '28px' : undefined,
+          maxWidth: '100%'
         }}
       >
         {optionsList.map((c) => (
@@ -5221,7 +5631,7 @@ function DataTable({
     );
   };
 
-  const renderInlineTypeSelect = (typeVal, onChangeType) => {
+  const renderInlineTypeSelect = (typeVal, onChangeType, isSquare = false) => {
     const safeType = PARTICIPANT_TYPE_OPTIONS.includes(typeVal) ? typeVal : '단기';
     const st = getParticipantTypeStyle(safeType);
     return (
@@ -5234,12 +5644,14 @@ function DataTable({
           backgroundColor: st.bg,
           color: st.text,
           border: `1px solid ${st.border}`,
-          borderRadius: '999px',
-          padding: '3px 10px',
-          fontWeight: 700,
-          fontSize: '14px',
+          borderRadius: isSquare ? 'var(--radius-control, 4px)' : '999px',
+          padding: isSquare ? '2px 8px' : '3px 10px',
+          fontWeight: 600,
+          fontSize: isSquare ? '13px' : '14px',
           cursor: 'pointer',
-          textAlign: 'center'
+          textAlign: 'center',
+          height: isSquare ? '28px' : undefined,
+          maxWidth: '100%'
         }}
       >
         {PARTICIPANT_TYPE_OPTIONS.map((tp) => (
@@ -5253,152 +5665,227 @@ function DataTable({
 
   if (page === 'consultations') {
     const cols = [
-      ['name', '이름', { width: '11%' }],
-      ['cohort', '기수', { width: '8%' }],
-      ['program_type', '유형', { width: '8%' }],
-      ['program', '사후연계 프로그램', { width: '28%' }],
-      ['doc_status', '서류 제출 상태', { width: '12%' }],
-      ['note', '특이사항', { width: '21%' }],
-      ['completed', '완료', { width: '6%' }]
+      ['name', '이름', { width: '13%' }],
+      ['cohort', '기수', { width: '6%' }],
+      ['program_type', '유형', { width: '6%' }],
+      ['program', '사후연계 프로그램', { width: '25%' }],
+      ['doc_status', '서류 제출 상태', { width: '14%' }],
+      ['note', '특이사항', { width: '18%' }],
+      ['completed', '완료', { width: '5%' }]
     ];
 
     return (
-      <div className="table-wrap grid-lined-wrap">
-        <table className="grid-lined-table linkage-table" style={{ textAlign: 'center', tableLayout: 'fixed' }}>
-          <thead>
-            <tr>
-              {selectMode && (
-                <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+      <div className="table-wrap grid-lined-wrap linkage-table-wrap">
+        <div className="linkage-table-scroll-area">
+          <table
+            className="grid-lined-table linkage-table"
+            style={{ width: '100%', minWidth: 0, textAlign: 'center', tableLayout: 'fixed' }}
+          >
+            <colgroup>
+              <col style={{ width: '24px' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '25%' }} />
+              <col style={{ width: '14%' }} />
+              <col />
+              <col style={{ width: '48px' }} />
+              <col style={{ width: '56px' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th style={{ width: '24px', textAlign: 'center', verticalAlign: 'middle', padding: '7px 1px' }}>
                   <input
                     type="checkbox"
+                    className="linkage-row-checkbox"
                     aria-label="전체 선택"
                     checked={rows.length > 0 && rows.every((r) => (selectedIds || []).includes(r.id))}
                     onChange={() => onToggleSelectAllRows?.(rows)}
                   />
                 </th>
-              )}
-              {cols.map(([key, label, colStyle]) => (
-                <th
-                  key={key}
-                  style={{ textAlign: 'center', verticalAlign: 'middle', ...(colStyle || {}) }}
-                  className={key === 'completed' ? 'complete-col-th' : ''}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'center' }}>
-                    <SortableHeader
-                      label={label}
-                      active={linkageSort?.key === key}
-                      direction={linkageSort?.direction}
-                      onClick={() => onSortLinkage?.(key)}
-                    />
-                  </div>
+                {cols.map(([key, label, colStyle]) => (
+                  <th
+                    key={key}
+                    style={{
+                      textAlign: 'center',
+                      verticalAlign: 'middle',
+                      padding: '7px 4px',
+                      whiteSpace: 'nowrap',
+                      ...(colStyle || {})
+                    }}
+                    className={key === 'completed' ? 'complete-col-th' : ''}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <SortableHeader
+                        label={label}
+                        active={linkageSort?.key === key}
+                        direction={linkageSort?.direction}
+                        onClick={() => onSortLinkage?.(key)}
+                      />
+                    </div>
+                  </th>
+                ))}
+                <th style={{ width: '56px', textAlign: 'center', verticalAlign: 'middle', padding: '7px 2px', whiteSpace: 'nowrap' }}>
+                  관리
                 </th>
-              ))}
-              <th style={{ ...editColStyle, width: '6%' }}>관리</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const meta = parseLinkageMeta(r);
-              const displayName = meta.participant_name || participantName(r.participant_id);
-              const typeVal = meta.program_type || (getParticipantType
-                ? getParticipantType(displayName, meta.program_type)
-                : '단기');
-              const isChecked = (selectedIds || []).includes(r.id);
-              const docSt = getDocStatusStyle(meta.doc_status);
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const meta = parseLinkageMeta(r);
+                const displayName = meta.participant_name || participantName(r.participant_id);
+                const typeVal = meta.program_type || (getParticipantType
+                  ? getParticipantType(displayName, meta.program_type)
+                  : '단기');
+                const isChecked = (selectedIds || []).includes(r.id);
+                const docSt = getDocStatusStyle(meta.doc_status);
 
-              return (
-                <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
-                  {selectMode && (
-                    <td style={centerCell}>
+                return (
+                  <tr key={r.id} className={isChecked ? 'selected-row' : ''}>
+                    <td style={{ ...centerCell, padding: '6px 1px', width: '24px' }}>
                       <input
                         type="checkbox"
+                        className="linkage-row-checkbox"
                         aria-label={`${displayName} 선택`}
                         checked={isChecked}
                         onChange={() => onToggleSelectId?.(r.id)}
                       />
                     </td>
-                  )}
-                  <td style={centerCell}>
-                    <b>{displayName}</b>
-                  </td>
-                  <td style={centerCell}>
-                    {renderInlineCohortSelect(meta.cohort, (nextCohort) =>
-                      onUpdateLinkageInline?.(r, { cohort: nextCohort })
-                    )}
-                  </td>
-                  <td style={centerCell}>
-                    {renderInlineTypeSelect(typeVal, (nextType) =>
-                      onUpdateLinkageInline?.(r, { program_type: nextType })
-                    )}
-                  </td>
-                  <td style={{ ...centerCell, overflow: 'visible' }}>
-                    <MultiProgramCellPicker
-                      programs={meta.programs}
-                      onChangePrograms={(nextPrograms) =>
-                        onUpdateLinkageInline?.(r, { programs: nextPrograms })
-                      }
-                    />
-                  </td>
-                  <td style={centerCell}>
-                    <select
-                      className={
-                        'inline-table-select doc-status-select ' +
-                        (meta.doc_status === '서류 제출완료' ? 'done' : 'pending')
-                      }
-                      style={{
-                        backgroundColor: docSt.bg,
-                        color: docSt.text,
-                        borderColor: docSt.border,
-                        fontWeight: 600,
-                        fontSize: '13px',
-                        padding: '4px 8px',
-                        maxWidth: '100%'
-                      }}
-                      value={meta.doc_status}
-                      onChange={(e) => onChangeLinkageDocStatus?.(r, e.target.value)}
-                    >
-                      {LINKAGE_DOC_STATUSES.map((st) => (
-                        <option key={st} value={st} style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={centerCell}>
-                    <InlineEditableTextCell
-                      value={meta.note}
-                      placeholder="-"
-                      onCommit={(nextNote) => onUpdateLinkageInline?.(r, { note: nextNote })}
-                    />
-                  </td>
-                  <td style={centerCell}>
-                    <input
-                      type="checkbox"
-                      className="pure-complete-checkbox"
-                      aria-label={`${displayName} 완료 체크`}
-                      checked={Boolean(meta.completed)}
-                      onChange={() => onToggleLinkageCompleted?.(r)}
-                    />
-                  </td>
-                  <td style={editColStyle}>
-                    <div className="row-actions" style={{ justifyContent: 'center' }}>
-                      <button
-                        type="button"
-                        style={{ whiteSpace: 'nowrap' }}
-                        onClick={() => onEdit(r, 'consultations')}
+                    <td style={{ ...centerCell, padding: '6px 4px' }}>
+                      <div className="linkage-name-cell">
+                        <span className="linkage-profile-circle" aria-hidden="true">
+                          <svg
+                            viewBox="0 0 36 36"
+                            width="100%"
+                            height="100%"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                          >
+                            <rect width="36" height="36" fill="#CBD5E1" />
+                            <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                            <path
+                              d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                              fill="#FFFFFF"
+                            />
+                          </svg>
+                        </span>
+                        <b className="linkage-name-text">{displayName}</b>
+                      </div>
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 2px' }}>
+                      {(() => {
+                        const cSt = getCohortStyle(meta.cohort || '1기');
+                        return (
+                          <span
+                            className="type-color-badge linkage-pill-hover"
+                            style={{
+                              backgroundColor: cSt.bg,
+                              color: cSt.text,
+                              borderColor: cSt.border,
+                              fontSize: '12px',
+                              padding: '2px 7px',
+                              borderRadius: 'var(--radius-control, 4px)',
+                              cursor: 'default'
+                            }}
+                          >
+                            {meta.cohort || '1기'}
+                          </span>
+                        );
+                      })()}
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 2px' }}>
+                      {(() => {
+                        const tSt = getParticipantTypeStyle(typeVal);
+                        return (
+                          <span
+                            className="type-color-badge linkage-pill-hover"
+                            style={{
+                              backgroundColor: tSt.bg,
+                              color: tSt.text,
+                              borderColor: tSt.border,
+                              fontSize: '12px',
+                              padding: '2px 7px',
+                              borderRadius: 'var(--radius-control, 4px)',
+                              cursor: 'default'
+                            }}
+                          >
+                            {typeVal}
+                          </span>
+                        );
+                      })()}
+                    </td>
+                    <td style={{ ...centerCell, overflow: 'visible', padding: '6px 4px' }}>
+                      <MultiProgramCellPicker
+                        programs={meta.programs}
+                        onChangePrograms={(nextPrograms) =>
+                          onUpdateLinkageInline?.(r, { programs: nextPrograms })
+                        }
+                      />
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 3px' }}>
+                      <select
+                        className={
+                          'inline-table-select doc-status-select linkage-doc-select linkage-pill-hover ' +
+                          (meta.doc_status === '서류 제출완료' ? 'done' : 'pending')
+                        }
+                        style={{
+                          backgroundColor: docSt.bg,
+                          color: docSt.text,
+                          borderColor: docSt.border,
+                          fontWeight: 600,
+                          fontSize: '12px',
+                          padding: '2px 5px',
+                          height: '28px',
+                          width: '100%',
+                          minWidth: 0,
+                          maxWidth: '116px'
+                        }}
+                        value={meta.doc_status}
+                        onChange={(e) => onChangeLinkageDocStatus?.(r, e.target.value)}
                       >
-                        수정
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!rows.length && (
-          <Empty text="등록된 사후연계 참여자가 없습니다. 참여자 등록을 눌러 추가해 주세요." />
-        )}
+                        {LINKAGE_DOC_STATUSES.map((st) => (
+                          <option key={st} value={st} style={{ backgroundColor: '#ffffff', color: '#1e293b' }}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 4px', wordBreak: 'break-word' }}>
+                      <InlineEditableTextCell
+                        value={meta.note}
+                        placeholder="-"
+                        onCommit={(nextNote) => onUpdateLinkageInline?.(r, { note: nextNote })}
+                      />
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 2px' }}>
+                      <input
+                        type="checkbox"
+                        className="pure-complete-checkbox"
+                        aria-label={`${displayName} 완료 체크`}
+                        checked={Boolean(meta.completed)}
+                        onChange={() => onToggleLinkageCompleted?.(r)}
+                      />
+                    </td>
+                    <td style={{ ...centerCell, padding: '6px 2px', whiteSpace: 'nowrap' }}>
+                      <div className="row-actions" style={{ justifyContent: 'center' }}>
+                        <button
+                          type="button"
+                          style={{ whiteSpace: 'nowrap', padding: '3px 7px', fontSize: '12px' }}
+                          onClick={() => onEdit(r, 'consultations')}
+                        >
+                          수정
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!rows.length && (
+            <Empty text="등록된 사후연계 참여자가 없습니다. 참여자 등록을 눌러 추가해 주세요." />
+          )}
+        </div>
       </div>
     );
   }
@@ -5966,12 +6453,12 @@ function DataTable({
 
 function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
   const [viewMode, setViewMode] = useState('month');
-  const [includeWeekends, setIncludeWeekends] = useState(false);
   const [weekAnchor, setWeekAnchor] = useState(() => {
     const [y, m, d] = today.split('-').map(Number);
     return new Date(y, m - 1, d);
   });
   const [selectedCategory, setSelectedCategory] = useState('전체');
+  const [selectedManager, setSelectedManager] = useState('전체');
   const [listQuery, setListQuery] = useState('');
   const [sortAsc, setSortAsc] = useState(true);
   const [dayModalDate, setDayModalDate] = useState(null);
@@ -5981,6 +6468,21 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
   const daysInMonth = new Date(year, m + 1, 0).getDate();
   const items = rows.schedules || [];
 
+  // 담당자 필터 옵션 (담당자 관리 명단 + 일정에 배정된 담당자 통합)
+  const managerFilterOptions = useMemo(() => {
+    const nameSet = new Set();
+    (rows.managers || []).forEach((mgr) => {
+      const clean = stripRolePrefix(mgr?.name);
+      if (clean) nameSet.add(clean);
+    });
+    items.forEach((s) => {
+      extractScheduleManagers(s).forEach((name) => {
+        if (name) nameSet.add(name);
+      });
+    });
+    return Array.from(nameSet).sort((a, b) => a.localeCompare(b, 'ko'));
+  }, [rows.managers, items]);
+
   const getDateStr = (d) =>
     `${year}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
@@ -5988,6 +6490,10 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
     return items.filter((s) => {
       if (selectedCategory !== '전체' && (s.category || '기타') !== selectedCategory) {
         return false;
+      }
+      if (selectedManager !== '전체') {
+        const mgrs = extractScheduleManagers(s);
+        if (!mgrs.includes(selectedManager)) return false;
       }
       if (listQuery.trim()) {
         const q = listQuery.trim().toLowerCase();
@@ -6006,7 +6512,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
       }
       return true;
     });
-  }, [items, selectedCategory, listQuery]);
+  }, [items, selectedCategory, selectedManager, listQuery]);
 
   const getDaySchedules = (dateStr) => {
     if (!dateStr) return [];
@@ -6020,69 +6526,40 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
       .sort((a, b) => String(a.start_at || '').localeCompare(String(b.start_at || '')));
   };
 
+  // 월~금 평일 기준 월간 셀 구성
   const monthCells = useMemo(() => {
-    if (!includeWeekends) {
-      const list = [];
-      let firstIdx = 0;
-      for (let d = 1; d <= daysInMonth; d += 1) {
-        const dow = new Date(year, m, d).getDay();
-        if (dow >= 1 && dow <= 5) {
-          firstIdx = dow - 1;
-          break;
-        }
-      }
-      for (let i = 0; i < firstIdx; i += 1) {
-        list.push({ dateStr: '', dayNum: null, inMonth: false });
-      }
-      for (let d = 1; d <= daysInMonth; d += 1) {
-        const dow = new Date(year, m, d).getDay();
-        if (dow >= 1 && dow <= 5) {
-          list.push({ dateStr: getDateStr(d), dayNum: d, inMonth: true });
-        }
-      }
-      while (list.length % 5 !== 0) {
-        list.push({ dateStr: '', dayNum: null, inMonth: false });
-      }
-      return list;
-    }
-
-    const startDow = new Date(year, m, 1).getDay();
     const list = [];
-    for (let i = 0; i < startDow; i += 1) {
-      const prev = new Date(year, m, 1 - (startDow - i));
-      list.push({
-        dateStr: formatLocalDate(prev),
-        dayNum: prev.getDate(),
-        inMonth: false
-      });
+    let firstIdx = 0;
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const dow = new Date(year, m, d).getDay();
+      if (dow >= 1 && dow <= 5) {
+        firstIdx = dow - 1;
+        break;
+      }
+    }
+    for (let i = 0; i < firstIdx; i += 1) {
+      list.push({ dateStr: '', dayNum: null, inMonth: false });
     }
     for (let d = 1; d <= daysInMonth; d += 1) {
-      list.push({
-        dateStr: getDateStr(d),
-        dayNum: d,
-        inMonth: true
-      });
+      const dow = new Date(year, m, d).getDay();
+      if (dow >= 1 && dow <= 5) {
+        list.push({ dateStr: getDateStr(d), dayNum: d, inMonth: true });
+      }
     }
-    while (list.length % 7 !== 0) {
-      const next = new Date(year, m + 1, list.length - (startDow + daysInMonth) + 1);
-      list.push({
-        dateStr: formatLocalDate(next),
-        dayNum: next.getDate(),
-        inMonth: false
-      });
+    while (list.length % 5 !== 0) {
+      list.push({ dateStr: '', dayNum: null, inMonth: false });
     }
     return list;
-  }, [year, m, daysInMonth, includeWeekends]);
+  }, [year, m, daysInMonth]);
 
   const weekCells = useMemo(() => {
     const base = new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), weekAnchor.getDate());
     const dow = base.getDay();
     const diffToMon = dow === 0 ? -6 : 1 - dow;
     const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMon);
-    const countDays = includeWeekends ? 7 : 5;
     const dowLabels = ['일', '월', '화', '수', '목', '금', '토'];
     const out = [];
-    for (let i = 0; i < countDays; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const dt = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
       out.push({
         dateStr: formatLocalDate(dt),
@@ -6092,7 +6569,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
       });
     }
     return out;
-  }, [weekAnchor, includeWeekends, m, year]);
+  }, [weekAnchor, m, year]);
 
   const sortedListRows = useMemo(() => {
     return [...filteredItems].sort((a, b) => {
@@ -6130,6 +6607,17 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
     const [ty, tm, td] = today.split('-').map(Number);
     setMonth(new Date(ty, tm - 1, 1));
     setWeekAnchor(new Date(ty, tm - 1, td));
+  };
+
+  const handlePrintMonthSchedule = () => {
+    if (viewMode !== 'month') {
+      setViewMode('month');
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    } else {
+      window.print();
+    }
   };
 
   const renderEventCard = (s, compact = true) => {
@@ -6211,7 +6699,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
 
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading no-print">
         <div>
           <p className="eyebrow">SCHEDULE CALENDAR</p>
           <h1>사업단 일정</h1>
@@ -6219,19 +6707,27 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
             날짜 칸을 눌러 전체 일정 확인·일정 추가를 할 수 있고, 일정을 클릭해 상세 확인·수정·삭제할 수 있습니다.
           </p>
         </div>
-        <button type="button" className="primary" onClick={onAdd}>
-          <Plus size={17} /> 일정 등록
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button type="button" className="secondary" onClick={handlePrintMonthSchedule}>
+            <Printer size={16} /> 일정 인쇄
+          </button>
+          <button type="button" className="primary" onClick={onAdd}>
+            <Plus size={17} /> 일정 등록
+          </button>
+        </div>
       </div>
 
-      <div className="calendar-panel">
+      <div className="calendar-panel printable-schedule-panel">
         <div className="calendar-head">
           <div>
-            <h2>{panelTitle}</h2>
-            <p>{panelSub}</p>
+            <h2>
+              {panelTitle}
+              {selectedManager !== '전체' ? ` · 담당자: ${selectedManager}` : ''}
+            </h2>
+            <p className="no-print">{panelSub}</p>
           </div>
 
-          <div className="schedule-toolbar-controls">
+          <div className="schedule-toolbar-controls no-print">
             <div className="calendar-legend" role="group" aria-label="일정 유형 필터">
               <button
                 type="button"
@@ -6261,15 +6757,19 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
               })}
             </div>
 
-            {viewMode !== 'list' && (
-              <button
-                type="button"
-                className={'secondary ' + (includeWeekends ? 'is-toggled-on' : '')}
-                onClick={() => setIncludeWeekends((v) => !v)}
-              >
-                {includeWeekends ? '토·일 포함 (7일)' : '평일만 (월·금)'}
-              </button>
-            )}
+            <select
+              className={'schedule-manager-select ' + (selectedManager !== '전체' ? 'is-filtered' : '')}
+              aria-label="담당자 선택"
+              value={selectedManager}
+              onChange={(e) => setSelectedManager(e.target.value)}
+            >
+              <option value="전체">담당자 선택</option>
+              {managerFilterOptions.map((mgrName) => (
+                <option key={mgrName} value={mgrName}>
+                  {mgrName}
+                </option>
+              ))}
+            </select>
 
             <div className="view-mode-switch" role="tablist" aria-label="보기 방식 선택">
               <button
@@ -6312,11 +6812,8 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
         </div>
 
         {viewMode === 'month' && (
-          <div className={'calendar-grid ' + (!includeWeekends ? 'five-col-weekdays' : '')}>
-            {(includeWeekends
-              ? ['일', '월', '화', '수', '목', '금', '토']
-              : ['월', '화', '수', '목', '금']
-            ).map((d) => (
+          <div className="calendar-grid five-col-weekdays">
+            {['월', '화', '수', '목', '금'].map((d) => (
               <div className="weekday" key={d}>
                 {d}
               </div>
@@ -6333,9 +6830,10 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
 
               const cellClasses = [
                 'calendar-cell',
-                !includeWeekends ? 'weekday-large-cell' : '',
+                'weekday-large-cell',
                 !isValidDay || !cell.inMonth ? 'outside' : '',
                 holidayName ? 'is-holiday-cell' : '',
+                isTodayCell ? 'is-today-cell' : '',
                 isValidDay ? 'clickable-cell' : ''
               ]
                 .filter(Boolean)
@@ -6365,6 +6863,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                       >
                         {isValidDay ? cell.dayNum : ''}
                       </span>
+                      {isTodayCell && <span className="today-day-badge">오늘</span>}
                       {holidayName && (
                         <span className="holiday-day-badge">{holidayName}</span>
                       )}
@@ -6372,7 +6871,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                     {isValidDay && (
                       <button
                         type="button"
-                        className="cell-quick-add"
+                        className="cell-quick-add no-print"
                         title={`${cell.dateStr} 일정 추가`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -6389,7 +6888,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                   {isValidDay && hasMore && (
                     <button
                       type="button"
-                      className="more-events-btn"
+                      className="more-events-btn no-print"
                       onClick={(e) => {
                         e.stopPropagation();
                         setDayModalDate(cell.dateStr);
@@ -6405,7 +6904,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
         )}
 
         {viewMode === 'week' && (
-          <div className={'calendar-grid ' + (!includeWeekends ? 'five-col-weekdays' : '')}>
+          <div className="calendar-grid five-col-weekdays">
             {weekCells.map((wc) => {
               const events = getDaySchedules(wc.dateStr);
               const isTodayCell = wc.dateStr === today;
@@ -6413,7 +6912,10 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
               return (
                 <div
                   key={wc.dateStr}
-                  className="calendar-cell week-detail-cell clickable-cell"
+                  className={
+                    'calendar-cell week-detail-cell clickable-cell ' +
+                    (isTodayCell ? 'is-today-cell' : '')
+                  }
                   onClick={() => {
                     if (events.length > 0) {
                       setDayModalDate(wc.dateStr);
@@ -6428,11 +6930,12 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
                       <span className={'day-number ' + (isTodayCell ? 'today' : '')}>
                         {wc.dayNum}
                       </span>
+                      {isTodayCell && <span className="today-day-badge">오늘</span>}
                       <span className="week-date-sub">{wc.dateStr.slice(5)}</span>
                     </div>
                     <button
                       type="button"
-                      className="cell-quick-add"
+                      className="cell-quick-add no-print"
                       title={`${wc.dateStr} 일정 추가`}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -6552,7 +7055,7 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
 
       {dayModalDate && (
         <div
-          className="modal-backdrop"
+          className="modal-backdrop no-print"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setDayModalDate(null);
           }}
@@ -6685,11 +7188,610 @@ function Stats({ rows }) {
 }
 
 
+
+
+function LinkageManagementSection({
+  pageTitle,
+  rows = [],
+  allConsultations = [],
+  allParticipants = [],
+  cohortOptions = [],
+  participantName,
+  getParticipantType,
+  onOpenNew,
+  onBulkSync,
+  batchSortOpen = false,
+  onToggleBatchSort,
+  batchRules = [{ key: 'name', direction: 'asc' }],
+  batchSortActive = false,
+  onApplyBatchRules,
+  onResetBatchRules,
+  selectedIds = [],
+  onToggleSelectId,
+  onToggleSelectAllRows,
+  onBulkDeleteRows,
+  linkageSort,
+  onSortLinkage,
+  onEdit,
+  onDelete,
+  onUpdateLinkageInline,
+  onToggleLinkageCompleted,
+  onChangeLinkageDocStatus
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cohortFilter, setCohortFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [programFilter, setProgramFilter] = useState('ALL');
+  const [docStatusFilter, setDocStatusFilter] = useState('ALL');
+  const [completedFilter, setCompletedFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 8;
+
+  // 상단 요약 카드 지표 계산 (전체 참여자 = 수료 및 조기 수료한 참여자만 대상, 중도탈락 및 대기 미포함)
+  const summaryStats = useMemo(() => {
+    const eligibleParticipants = allParticipants.filter((p) => {
+      const rawStatus = String(p?.status || '').trim();
+      if (rawStatus === '중도탈락' || rawStatus === '대기') return false;
+      const normStatus = normalizeParticipantStatus(rawStatus);
+      return normStatus === '수료' || normStatus === '조기 수료';
+    });
+    const totalParticipantsCount = eligibleParticipants.length;
+    let completedProgramCount = 0;
+    let docUnsubmittedCount = 0;
+    let uncompletedCount = 0;
+
+    const programCounts = {
+      '국민취업지원제도': 0,
+      '직업훈련': 0,
+      '미래내일 일경험': 0,
+      '구직자 도약 패키지': 0,
+      '취업': 0
+    };
+
+    allConsultations.forEach((item) => {
+      const meta = parseLinkageMeta(item);
+      const activeProgs = parseProgramsList(meta.programs);
+
+      // 각 프로그램별 선택/진행 카운트
+      activeProgs.forEach((prog) => {
+        if (Object.prototype.hasOwnProperty.call(programCounts, prog)) {
+          programCounts[prog] += 1;
+        }
+      });
+
+      // 완료된 연계 프로그램 갯수
+      if (meta.completed) {
+        completedProgramCount += activeProgs.length > 0 ? activeProgs.length : 1;
+      } else {
+        uncompletedCount += 1;
+      }
+
+      // 서류 미제출 카운트 ('서류 제출전')
+      if (meta.doc_status !== '서류 제출완료') {
+        docUnsubmittedCount += 1;
+      }
+    });
+
+    const linkageRate =
+      totalParticipantsCount > 0
+        ? Math.round((completedProgramCount / totalParticipantsCount) * 100)
+        : 0;
+
+    return {
+      totalParticipantsCount,
+      completedProgramCount,
+      linkageRate,
+      docUnsubmittedCount,
+      uncompletedCount,
+      programCounts
+    };
+  }, [allConsultations, allParticipants]);
+
+  // 필터 옵션 목록
+  const filterOptions = useMemo(() => {
+    const cohorts = Array.from(
+      new Set([
+        ...(cohortOptions || []),
+        ...allConsultations.map((c) => String(parseLinkageMeta(c).cohort || '').trim()).filter(Boolean)
+      ])
+    );
+    const types = Array.from(
+      new Set([
+        ...PARTICIPANT_TYPE_OPTIONS,
+        ...allConsultations
+          .map((c) => {
+            const m = parseLinkageMeta(c);
+            const nameVal = m.participant_name || participantName(c.participant_id);
+            return m.program_type || (getParticipantType ? getParticipantType(nameVal, m.program_type) : '단기');
+          })
+          .filter(Boolean)
+      ])
+    );
+    const programs = [
+      LINKAGE_PROGRAM_NONE,
+      '국민취업지원제도',
+      '직업훈련',
+      '미래내일 일경험',
+      '구직자 도약 패키지',
+      '취업'
+    ];
+    return { cohorts, types, programs };
+  }, [cohortOptions, allConsultations, participantName, getParticipantType]);
+
+  // 필터 적용된 행 목록
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      const meta = parseLinkageMeta(r);
+      const displayName = meta.participant_name || participantName(r.participant_id);
+      const typeVal =
+        meta.program_type ||
+        (getParticipantType ? getParticipantType(displayName, meta.program_type) : '단기');
+      const progList = parseProgramsList(meta.programs);
+
+      const q = searchQuery.trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        [displayName, meta.cohort, typeVal, meta.program, meta.doc_status, meta.note]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q));
+
+      const matchCohort = cohortFilter === 'ALL' || String(meta.cohort || '') === cohortFilter;
+      const matchType = typeFilter === 'ALL' || String(typeVal || '') === typeFilter;
+      const matchProgram =
+        programFilter === 'ALL' ||
+        (programFilter === LINKAGE_PROGRAM_NONE
+          ? progList.length === 0
+          : progList.includes(programFilter));
+      const matchDocStatus =
+        docStatusFilter === 'ALL' || String(meta.doc_status || '서류 제출전') === docStatusFilter;
+      const matchCompleted =
+        completedFilter === 'ALL' ||
+        (completedFilter === 'DONE' ? Boolean(meta.completed) : !meta.completed);
+
+      return (
+        matchSearch &&
+        matchCohort &&
+        matchType &&
+        matchProgram &&
+        matchDocStatus &&
+        matchCompleted
+      );
+    });
+  }, [
+    rows,
+    searchQuery,
+    cohortFilter,
+    typeFilter,
+    programFilter,
+    docStatusFilter,
+    completedFilter,
+    participantName,
+    getParticipantType
+  ]);
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    cohortFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    programFilter !== 'ALL' ||
+    docStatusFilter !== 'ALL' ||
+    completedFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCohortFilter('ALL');
+    setTypeFilter('ALL');
+    setProgramFilter('ALL');
+    setDocStatusFilter('ALL');
+    setCompletedFilter('ALL');
+    setCurrentPage(1);
+  };
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, cohortFilter, typeFilter, programFilter, docStatusFilter, completedFilter, rows.length]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    const startIdx = (safeCurrentPage - 1) * PAGE_SIZE;
+    return filteredRows.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [filteredRows, safeCurrentPage]);
+
+  const programCards = [
+    {
+      key: '국민취업지원제도',
+      label: '국민취업지원제도',
+      icon: Building2,
+      toneClass: 'prog-tone-blue'
+    },
+    {
+      key: '직업훈련',
+      label: '직업훈련',
+      icon: BookOpen,
+      toneClass: 'prog-tone-green'
+    },
+    {
+      key: '미래내일 일경험',
+      label: '미래내일 일경험',
+      icon: Compass,
+      toneClass: 'prog-tone-amber'
+    },
+    {
+      key: '구직자 도약 패키지',
+      label: '구직자 도약 패키지',
+      icon: Rocket,
+      toneClass: 'prog-tone-rose'
+    },
+    {
+      key: '취업',
+      label: '취업',
+      icon: Briefcase,
+      toneClass: 'prog-tone-sky'
+    }
+  ];
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">DATA MANAGEMENT</p>
+          <h1>{pageTitle}</h1>
+          <p className="muted">
+            기수·유형·사후연계 프로그램(다중 선택)·서류 제출 상태·특이사항·완료 여부를 표에서 직접 눌러 수정합니다.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button type="button" className="secondary" onClick={onBulkSync}>
+            <RefreshCw size={15} /> 참여자 DB 일괄 연동
+          </button>
+
+          <button
+            type="button"
+            className={batchSortOpen ? 'primary' : 'secondary'}
+            onClick={onToggleBatchSort}
+          >
+            <ArrowUpDown size={16} /> 열 일괄 정렬
+          </button>
+
+          <button type="button" className="primary" onClick={onOpenNew}>
+            <Plus size={17} /> 참여자 등록
+          </button>
+
+          {selectedIds.length > 0 && (
+            <button type="button" className="danger" onClick={onBulkDeleteRows}>
+              <Trash2 size={16} /> 선택 {selectedIds.length}건 삭제
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 상단 현황 대시보드: 좌측 1/4 연계율(하늘색) | 중앙 1/4 위(서류 미제출) / 아래(미완료) | 우측 1/2 연계 프로그램 현황 5칸 */}
+      <div className="linkage-overview-grid">
+        {/* 1. 좌측 1/4: 연계율 (하늘색 그라데이션 카드 + 사슬 아이콘 + 도넛 그래프) */}
+        <div className="linkage-rate-card">
+          <div className="linkage-rate-head">
+            <span className="linkage-rate-icon">
+              <Link2 size={21} />
+            </span>
+            <div>
+              <h3>연계율</h3>
+              <p>완료된 연계 프로그램 / 전체 참여자</p>
+            </div>
+          </div>
+          <div className="linkage-rate-body">
+            <div className="linkage-rate-numbers">
+              <strong className="linkage-rate-number">
+                {summaryStats.linkageRate}
+                <small>%</small>
+              </strong>
+              <span className="linkage-rate-sub">
+                {summaryStats.completedProgramCount}건 / {summaryStats.totalParticipantsCount}명
+              </span>
+            </div>
+            <div className="linkage-rate-chart" aria-label={`연계율 ${summaryStats.linkageRate}% 그래프`}>
+              {(() => {
+                const clampedRate = Math.max(0, Math.min(100, summaryStats.linkageRate));
+                const r = 34;
+                const c = 2 * Math.PI * r;
+                const dash = (clampedRate / 100) * c;
+                return (
+                  <svg viewBox="0 0 92 92" width="92" height="92">
+                    <circle
+                      cx="46"
+                      cy="46"
+                      r={r}
+                      fill="none"
+                      stroke="rgba(2, 132, 199, 0.18)"
+                      strokeWidth="11"
+                    />
+                    <circle
+                      cx="46"
+                      cy="46"
+                      r={r}
+                      fill="none"
+                      stroke="#0284c7"
+                      strokeWidth="11"
+                      strokeLinecap="butt"
+                      strokeDasharray={`${dash} ${c}`}
+                      transform="rotate(-90 46 46)"
+                    />
+                  </svg>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+
+        {/* 2. 중앙 1/4: 위 - 서류 미제출 / 아래 - 미완료 */}
+        <div className="linkage-status-stack">
+          <div
+            className="linkage-mini-status-card tone-doc-pending"
+            onClick={() =>
+              setDocStatusFilter((prev) => (prev === '서류 제출전' ? 'ALL' : '서류 제출전'))
+            }
+            title="클릭하여 서류 미제출 항목만 필터링"
+          >
+            <div className="linkage-mini-left">
+              <span className="linkage-mini-icon">
+                <FileX2 size={18} />
+              </span>
+              <span className="linkage-mini-label">서류 미제출</span>
+            </div>
+            <strong className="linkage-mini-value">
+              {summaryStats.docUnsubmittedCount}
+              <small>건</small>
+            </strong>
+          </div>
+
+          <div
+            className="linkage-mini-status-card tone-uncompleted"
+            onClick={() =>
+              setCompletedFilter((prev) => (prev === 'UNDONE' ? 'ALL' : 'UNDONE'))
+            }
+            title="클릭하여 미완료 항목만 필터링"
+          >
+            <div className="linkage-mini-left">
+              <span className="linkage-mini-icon">
+                <Clock size={18} />
+              </span>
+              <span className="linkage-mini-label">미완료</span>
+            </div>
+            <strong className="linkage-mini-value">
+              {summaryStats.uncompletedCount}
+              <small>건</small>
+            </strong>
+          </div>
+        </div>
+
+        {/* 3. 우측 1/2: 연계 프로그램 현황 (네모 5칸) */}
+        <div className="linkage-programs-panel">
+          <div className="linkage-programs-panel-head">
+            <h3>연계 프로그램 현황</h3>
+            <span>항목 클릭 시 해당 프로그램 필터링</span>
+          </div>
+          <div className="linkage-program-boxes-5">
+            {programCards.map((pc) => {
+              const IconComp = pc.icon;
+              const isSelected = programFilter === pc.key;
+              return (
+                <button
+                  key={pc.key}
+                  type="button"
+                  className={`linkage-prog-box ${pc.toneClass} ${isSelected ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    setProgramFilter((prev) => (prev === pc.key ? 'ALL' : pc.key))
+                  }
+                >
+                  <span className="linkage-prog-box-icon">
+                    <IconComp size={18} />
+                  </span>
+                  <span className="linkage-prog-box-name">{pc.label}</span>
+                  <strong className="linkage-prog-box-count">
+                    {summaryStats.programCounts[pc.key] ?? 0}
+                    <small>건</small>
+                  </strong>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 참여자 관리와 동일한 열별 필터 바 (기수, 유형, 사후연계 프로그램, 서류제출상태, 완료 여부) */}
+      <div className="crm-filter-bar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="이름, 기수, 유형, 프로그램, 특이사항 검색..."
+          />
+        </div>
+
+        <select
+          className="crm-filter-select"
+          aria-label="기수 필터"
+          value={cohortFilter}
+          onChange={(e) => setCohortFilter(e.target.value)}
+        >
+          <option value="ALL">기수 전체</option>
+          {filterOptions.cohorts.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="유형 필터"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+        >
+          <option value="ALL">유형 전체</option>
+          {filterOptions.types.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="사후연계 프로그램 필터"
+          value={programFilter}
+          onChange={(e) => setProgramFilter(e.target.value)}
+        >
+          <option value="ALL">사후연계 프로그램 전체</option>
+          {filterOptions.programs.map((prog) => (
+            <option key={prog} value={prog}>
+              {prog}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="서류 제출 상태 필터"
+          value={docStatusFilter}
+          onChange={(e) => setDocStatusFilter(e.target.value)}
+        >
+          <option value="ALL">서류 제출 상태 전체</option>
+          {LINKAGE_DOC_STATUSES.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="완료 여부 필터"
+          value={completedFilter}
+          onChange={(e) => setCompletedFilter(e.target.value)}
+        >
+          <option value="ALL">완료 여부 전체</option>
+          <option value="DONE">완료</option>
+          <option value="UNDONE">미완료</option>
+        </select>
+
+        {hasActiveFilter && (
+          <button type="button" className="text-button" onClick={resetFilters}>
+            필터 초기화
+          </button>
+        )}
+
+        <span className="count" style={{ marginLeft: 'auto', fontSize: '14.5px' }}>
+          총 <b>{filteredRows.length}</b>건
+        </span>
+      </div>
+
+      {/* 열 일괄 정렬 바 */}
+      {batchSortOpen && (
+        <PriorityBatchSortBar
+          columns={[
+            { key: 'name', label: '이름', type: 'default' },
+            { key: 'cohort', label: '기수', type: 'default' },
+            { key: 'program_type', label: '유형', type: 'program_type' },
+            { key: 'program', label: '사후연계 프로그램', type: 'default' },
+            { key: 'doc_status', label: '서류 제출 상태', type: 'default' },
+            { key: 'completed', label: '완료', type: 'completed' }
+          ]}
+          rules={batchRules}
+          active={batchSortActive}
+          onChange={onApplyBatchRules}
+          onReset={onResetBatchRules}
+        />
+      )}
+
+      {/* 하단 사후연계 데이터베이스 표 (화면 내 컴팩트 높이 + 순번 페이지네이션) */}
+      <div className="linkage-db-container">
+        <DataTable
+          page="consultations"
+          rows={paginatedRows}
+          allParticipants={allParticipants}
+          cohortOptions={cohortOptions}
+          participantName={participantName}
+          getParticipantType={getParticipantType}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          selectMode={true}
+          selectedIds={selectedIds}
+          onToggleSelectId={onToggleSelectId}
+          onToggleSelectAllRows={onToggleSelectAllRows}
+          linkageSort={linkageSort}
+          onSortLinkage={onSortLinkage}
+          onUpdateLinkageInline={onUpdateLinkageInline}
+          onToggleLinkageCompleted={onToggleLinkageCompleted}
+          onChangeLinkageDocStatus={onChangeLinkageDocStatus}
+        />
+
+        <div className="pm-table-footer linkage-table-footer">
+          <span>
+            총 <b>{filteredRows.length}</b>명 중{' '}
+            <b>
+              {filteredRows.length === 0
+                ? 0
+                : (safeCurrentPage - 1) * PAGE_SIZE + 1}
+              ~{Math.min(safeCurrentPage * PAGE_SIZE, filteredRows.length)}
+            </b>
+            번 표시
+          </span>
+
+          <div className="pm-pagination" role="navigation" aria-label="사후연계 목록 페이지 이동">
+            <button
+              type="button"
+              className="pm-page-btn"
+              disabled={safeCurrentPage <= 1}
+              onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+              aria-label="이전 페이지"
+            >
+              <ChevronLeft size={15} />
+            </button>
+
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+              <button
+                key={pageNum}
+                type="button"
+                className={`pm-page-btn ${safeCurrentPage === pageNum ? 'active' : ''}`}
+                onClick={() => setCurrentPage(pageNum)}
+              >
+                {pageNum}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              className="pm-page-btn"
+              disabled={safeCurrentPage >= totalPages}
+              onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+              aria-label="다음 페이지"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function ParticipantManagementSection({
   pageTitle,
   participants = [],
   consultations = [],
   cohortOptions = [],
+  currentUserName = '담당자',
+  siteConfig,
+  onSaveSettings,
+  batchSortOpen = false,
+  onToggleBatchSort,
+  batchRules = [{ key: 'name', direction: 'asc' }],
+  batchSortActive = false,
+  onApplyBatchRules,
+  onResetBatchRules,
   onOpenNew,
   onOpenEdit,
   onDeleteRow,
@@ -6707,8 +7809,81 @@ function ParticipantManagementSection({
   const [yearFilter, setYearFilter] = useState('ALL');
   const [firstDateFilter, setFirstDateFilter] = useState('ALL');
 
+  // 좌측 표 페이지네이션 (우측 상세정보 칸 세로 길이에 맞춘 고정 높이/행 수)
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 8;
+
   const [selectedId, setSelectedId] = useState(() => participants[0]?.id || null);
   const [detailTab, setDetailTab] = useState('basic');
+
+  // 밀착상담 이력 전체 펼치기/닫기(토글) 상태
+  const [counselingHistoryOpen, setCounselingHistoryOpen] = useState(true);
+
+  // 상단 반 카드(수목오후반) 제목 및 기수 텍스트 상태 (localStorage + siteConfig 연동)
+  const savedCardMeta = useMemo(() => {
+    const cfgCard = siteConfig?.dashboard_config?.pm_class_card;
+    if (cfgCard && typeof cfgCard === 'object') {
+      return {
+        title: cfgCard.title || '수목오후반',
+        cohortsText: cfgCard.cohortsText ?? ''
+      };
+    }
+    try {
+      const raw = localStorage.getItem('pm_class_card_meta');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          title: parsed.title || '수목오후반',
+          cohortsText: parsed.cohortsText ?? ''
+        };
+      }
+    } catch (_) {}
+    return { title: '수목오후반', cohortsText: '' };
+  }, [siteConfig?.dashboard_config?.pm_class_card]);
+
+  const [classCardTitle, setClassCardTitle] = useState(savedCardMeta.title);
+  const [classCardCohorts, setClassCardCohorts] = useState(savedCardMeta.cohortsText);
+  const [classEditModalOpen, setClassEditModalOpen] = useState(false);
+
+  useEffect(() => {
+    setClassCardTitle(savedCardMeta.title);
+    setClassCardCohorts(savedCardMeta.cohortsText);
+  }, [savedCardMeta.title, savedCardMeta.cohortsText]);
+
+  const persistClassCardMeta = (nextTitle, nextCohorts) => {
+    try {
+      localStorage.setItem(
+        'pm_class_card_meta',
+        JSON.stringify({ title: nextTitle, cohortsText: nextCohorts })
+      );
+    } catch (_) {}
+    if (onSaveSettings && siteConfig) {
+      onSaveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          pm_class_card: {
+            title: nextTitle,
+            cohortsText: nextCohorts
+          }
+        }
+      });
+    }
+  };
+
+  // 밀착상담 이력 입력 폼 상태
+  const [newCounselDate, setNewCounselDate] = useState(today);
+  const [newCounselManager, setNewCounselManager] = useState(currentUserName || '');
+  const [newCounselContent, setNewCounselContent] = useState('');
+
+  // 우측 상세정보 특이사항 직접 입력/수정 상태
+  const [directNoteDraft, setDirectNoteDraft] = useState('');
+  const [savingDirectNote, setSavingDirectNote] = useState(false);
+  const [directNoteSavedMsg, setDirectNoteSavedMsg] = useState('');
+
+  useEffect(() => {
+    setNewCounselManager(currentUserName || '');
+  }, [currentUserName]);
 
   useEffect(() => {
     if (!participants.length) {
@@ -6720,18 +7895,28 @@ function ParticipantManagementSection({
     }
   }, [participants, selectedId]);
 
-  const getFirstConsultDate = (p) => {
-    let parsedMemo = {};
-    if (p?.memo && typeof p.memo === 'string' && p.memo.trim().startsWith('{')) {
-      try {
-        parsedMemo = JSON.parse(p.memo);
-      } catch (_) {}
-    }
-    const raw =
-      p?.first_consult_date ||
-      parsedMemo.first_consult_date ||
-      (p?.created_at ? String(p.created_at).slice(0, 10) : '');
-    return normalizeDateInput(raw) || (raw ? String(raw).slice(0, 10) : '-');
+  const formatYMD = (rawDate) => {
+    const norm = normalizeDateInput(rawDate);
+    if (!norm) return '-';
+    const [y, m, d] = norm.split('-');
+    return `${y}/${m}/${d}`;
+  };
+
+  const getFirstConsultDateRaw = (p) => {
+    const meta = parseParticipantMeta(p);
+    if (meta.first_consult_date) return meta.first_consult_date;
+    if (p?.created_at) return normalizeDateInput(String(p.created_at).slice(0, 10));
+    return '';
+  };
+
+  const getCompletionDateRaw = (p) => {
+    const meta = parseParticipantMeta(p);
+    return meta.completion_date || '';
+  };
+
+  const getCloseCounselingCount = (p) => {
+    const meta = parseParticipantMeta(p);
+    return (meta.close_counseling_logs || []).length;
   };
 
   const getPhone = (p) => {
@@ -6744,6 +7929,40 @@ function ParticipantManagementSection({
     }
     return '-';
   };
+
+  // 상단 4칸 KPI 지표 계산
+  const kpiMetrics = useMemo(() => {
+    const totalCount = participants.length;
+
+    // 수료 완료: 참여 상태가 '수료' 또는 '조기 수료'인 참여자 / 전체 참여자 비율
+    const completedCount = participants.filter((p) => {
+      const st = normalizeParticipantStatus(p.status);
+      return st === '수료' || st === '조기 수료';
+    }).length;
+    const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+    // 밀착상담 출석률: 전체 참여횟수 / 총 횟수(장기 20회, 중기 12회, 단기 2회 합산)
+    let totalAttendedSessions = 0;
+    let totalTargetSessions = 0;
+    participants.forEach((p) => {
+      const meta = parseParticipantMeta(p);
+      const attended = (meta.close_counseling_logs || []).length;
+      const maxSessions = CLOSE_COUNSELING_MAX_BY_TYPE[meta.program_type] || 2;
+      totalAttendedSessions += attended;
+      totalTargetSessions += maxSessions;
+    });
+    const closeCounselRate =
+      totalTargetSessions > 0 ? Math.round((totalAttendedSessions / totalTargetSessions) * 100) : 0;
+
+    return {
+      totalCount,
+      completedCount,
+      completionRate,
+      totalAttendedSessions,
+      totalTargetSessions,
+      closeCounselRate
+    };
+  }, [participants]);
 
   const filterOptions = useMemo(() => {
     const cohorts = Array.from(
@@ -6768,42 +7987,149 @@ function ParticipantManagementSection({
     const firstDates = Array.from(
       new Set(
         participants
-          .map((p) => getFirstConsultDate(p))
-          .filter((d) => d && d !== '-')
+          .map((p) => getFirstConsultDateRaw(p))
+          .filter(Boolean)
       )
     ).sort((a, b) => b.localeCompare(a));
 
     return { cohorts, types, years, firstDates };
   }, [participants, cohortOptions]);
 
+
+
   const filteredParticipants = useMemo(() => {
-    return participants.filter((p) => {
+    const searched = participants.filter((p) => {
       const meta = parseParticipantMeta(p);
-      const fDate = getFirstConsultDate(p);
+      const fDateRaw = getFirstConsultDateRaw(p);
+      const cDateRaw = getCompletionDateRaw(p);
       const phone = getPhone(p);
 
       const q = searchQuery.trim().toLowerCase();
       const matchSearch =
         !q ||
-        [p.name, p.cohort, meta.program_type, meta.year, fDate, meta.note, phone]
+        [
+          p.name,
+          p.cohort,
+          meta.program_type,
+          meta.year,
+          fDateRaw,
+          formatYMD(fDateRaw),
+          cDateRaw,
+          formatYMD(cDateRaw),
+          meta.note,
+          phone
+        ]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q));
 
       const matchCohort = cohortFilter === 'ALL' || String(p.cohort || '') === cohortFilter;
       const matchType = typeFilter === 'ALL' || meta.program_type === typeFilter;
       const matchYear = yearFilter === 'ALL' || meta.year === yearFilter;
-      const matchFirstDate = firstDateFilter === 'ALL' || fDate === firstDateFilter;
+      const matchFirstDate = firstDateFilter === 'ALL' || fDateRaw === firstDateFilter;
 
       return matchSearch && matchCohort && matchType && matchYear && matchFirstDate;
     });
-  }, [participants, searchQuery, cohortFilter, typeFilter, yearFilter, firstDateFilter]);
+
+    if (batchSortActive && batchRules.length > 0) {
+      return [...searched].sort((a, b) => {
+        for (const rule of batchRules) {
+          const colKey = rule?.key;
+          const mode = rule?.direction;
+          if (!colKey || !mode || mode === 'none') continue;
+          const mA = parseParticipantMeta(a);
+          const mB = parseParticipantMeta(b);
+          let diff = 0;
+
+          if (colKey === 'name') {
+            diff = String(a?.name || '').trim().localeCompare(String(b?.name || '').trim(), 'ko', {
+              sensitivity: 'base'
+            });
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'cohort') {
+            const cA = String(a?.cohort || '').trim();
+            const cB = String(b?.cohort || '').trim();
+            const nA = extractCohortNumber(cA);
+            const nB = extractCohortNumber(cB);
+            diff = nA !== nB ? nA - nB : cA.localeCompare(cB, 'ko', { sensitivity: 'base' });
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'program_type') {
+            const tA = String(mA.program_type || '').trim();
+            const tB = String(mB.program_type || '').trim();
+            const mapObj = mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+            const rA = mapObj[tA] ?? 99;
+            const rB = mapObj[tB] ?? 99;
+            diff = rA !== rB ? rA - rB : tA.localeCompare(tB, 'ko', { sensitivity: 'base' });
+          } else if (colKey === 'first_consult_date') {
+            diff = String(getFirstConsultDateRaw(a) || '').localeCompare(
+              String(getFirstConsultDateRaw(b) || '')
+            );
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'completion_date') {
+            diff = String(getCompletionDateRaw(a) || '').localeCompare(
+              String(getCompletionDateRaw(b) || '')
+            );
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'close_counsel_count') {
+            diff = getCloseCounselingCount(a) - getCloseCounselingCount(b);
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'year') {
+            diff = Number(mA.year || 0) - Number(mB.year || 0);
+            if (mode === 'desc') diff = -diff;
+          }
+
+          if (diff !== 0) return diff;
+        }
+        return 0;
+      });
+    }
+
+    return searched;
+  }, [
+    participants,
+    searchQuery,
+    cohortFilter,
+    typeFilter,
+    yearFilter,
+    firstDateFilter,
+    batchSortActive,
+    batchRules
+  ]);
+
+  // 필터/검색/정렬 변경 시 1페이지로 초기화
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, cohortFilter, typeFilter, yearFilter, firstDateFilter, batchSortActive, batchRules]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [currentPage, totalPages]);
+
+  const paginatedParticipants = useMemo(() => {
+    const startIdx = (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+    return filteredParticipants.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+  }, [filteredParticipants, safeCurrentPage]);
 
   const selectedParticipant = useMemo(() => {
     if (!selectedId) return null;
     return participants.find((p) => p.id === selectedId) || null;
   }, [participants, selectedId]);
 
-  const selectedParticipantLogs = useMemo(() => {
+  useEffect(() => {
+    if (!selectedParticipant) {
+      setDirectNoteDraft('');
+      setDirectNoteSavedMsg('');
+      return;
+    }
+    setDirectNoteDraft(parseParticipantMeta(selectedParticipant).note || '');
+    setDirectNoteSavedMsg('');
+  }, [selectedParticipant?.id, selectedParticipant?.memo]);
+
+  const selectedParticipantLinkageLogs = useMemo(() => {
     if (!selectedParticipant) return [];
     return (consultations || []).filter((c) => {
       if (c.participant_id && c.participant_id === selectedParticipant.id) return true;
@@ -6813,6 +8139,58 @@ function ParticipantManagementSection({
       );
     });
   }, [consultations, selectedParticipant]);
+
+  const selectedCloseCounselingLogs = useMemo(() => {
+    if (!selectedParticipant) return [];
+    return parseParticipantMeta(selectedParticipant).close_counseling_logs || [];
+  }, [selectedParticipant]);
+
+  const handleAddCloseCounseling = async (e) => {
+    e.preventDefault();
+    if (!selectedParticipant) return;
+    const trimmedContent = newCounselContent.trim();
+
+    const currentMeta = parseParticipantMeta(selectedParticipant);
+    const nextLogs = [
+      {
+        id: `cc_${Date.now()}`,
+        date: normalizeDateInput(newCounselDate) || today,
+        content: trimmedContent || '밀착상담 진행',
+        manager: String(newCounselManager || currentUserName || '담당자').trim()
+      },
+      ...(currentMeta.close_counseling_logs || [])
+    ];
+
+    await onUpdateInline?.(selectedParticipant, {
+      close_counseling_logs: nextLogs
+    });
+    setNewCounselContent('');
+    setNewCounselDate(today);
+  };
+
+  const handleDeleteCloseCounseling = async (logId) => {
+    if (!selectedParticipant) return;
+    const currentMeta = parseParticipantMeta(selectedParticipant);
+    const nextLogs = (currentMeta.close_counseling_logs || []).filter((item) => item.id !== logId);
+    await onUpdateInline?.(selectedParticipant, {
+      close_counseling_logs: nextLogs
+    });
+  };
+
+  const handleSaveDirectNote = async (e) => {
+    if (e) e.preventDefault();
+    if (!selectedParticipant) return;
+    setSavingDirectNote(true);
+    setDirectNoteSavedMsg('');
+    try {
+      await onUpdateInline?.(selectedParticipant, {
+        memo: directNoteDraft
+      });
+      setDirectNoteSavedMsg('특이사항이 저장되었습니다.');
+    } finally {
+      setSavingDirectNote(false);
+    }
+  };
 
   const hasActiveFilter =
     Boolean(searchQuery.trim()) ||
@@ -6839,19 +8217,19 @@ function ParticipantManagementSection({
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className={batchSortOpen ? 'primary' : 'secondary'}
+            onClick={() => onToggleBatchSort?.()}
+          >
+            <ArrowUpDown size={16} /> 열 일괄 정렬
+          </button>
+
           <button type="button" className="primary" onClick={onOpenNew}>
             <Plus size={17} /> 참여자 등록
           </button>
 
-          <button
-            type="button"
-            className={selectMode ? 'danger' : 'secondary'}
-            onClick={onToggleSelectMode}
-          >
-            <Trash2 size={16} /> {selectMode ? '선택 취소' : '삭제'}
-          </button>
-
-          {selectMode && selectedIds.length > 0 && (
+          {selectedIds.length > 0 && (
             <button type="button" className="danger" onClick={onBulkDeleteRows}>
               <Trash2 size={16} /> 선택 {selectedIds.length}건 삭제
             </button>
@@ -6859,69 +8237,121 @@ function ParticipantManagementSection({
         </div>
       </div>
 
-      {/* 1. 제목 아래 4칸 (파랑 / 빨강 / 초록 / 노랑 · 세부내용 추후 추가용) */}
+{/* 1. 상단 4칸 KPI 카드 */}
       <div className="pm-kpi-grid">
         <div className="pm-kpi-card tone-blue">
-          <div className="pm-kpi-head">
-            <span className="pm-kpi-icon">
-              <Sparkles size={18} />
-            </span>
-            <h3>수목오후반</h3>
+          <div className="pm-kpi-head" style={{ justifyContent: 'space-between', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <span className="pm-kpi-icon">
+                <Sparkles size={19} />
+              </span>
+              <h3 className="pm-kpi-title" style={{ wordBreak: 'keep-all' }}>
+                {classCardTitle || '수목오후반'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setClassEditModalOpen(true)}
+              style={{
+                padding: '3px 9px',
+                fontSize: '12px',
+                fontWeight: 700,
+                borderRadius: '6px',
+                border: '1px solid #93c5fd',
+                backgroundColor: '#ffffff',
+                color: '#1d4ed8',
+                cursor: 'pointer',
+                flexShrink: 0
+              }}
+            >
+              수정
+            </button>
           </div>
           <div className="pm-kpi-body">
-            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+            {classCardCohorts ? (
+              <strong
+                className="pm-kpi-number"
+                style={{
+                  color: '#1e3a8a',
+                  wordBreak: 'keep-all',
+                  fontSize: '25px'
+                }}
+              >
+                {classCardCohorts}
+                <small style={{ fontSize: '16px', fontWeight: 700, marginLeft: '4px', color: '#1d4ed8' }}>
+                  담당
+                </small>
+              </strong>
+            ) : (
+              <span className="pm-kpi-placeholder">기수를 입력해 주세요</span>
+            )}
           </div>
         </div>
 
         <div className="pm-kpi-card tone-red">
           <div className="pm-kpi-head">
             <span className="pm-kpi-icon">
-              <Users size={18} />
+              <Users size={19} />
             </span>
-            <h3>전체 참여자</h3>
+            <h3 className="pm-kpi-title">전체 참여자</h3>
           </div>
           <div className="pm-kpi-body">
             <strong className="pm-kpi-number">
-              {participants.length}
+              {kpiMetrics.totalCount}
               <small>명</small>
             </strong>
-            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
           </div>
         </div>
 
         <div className="pm-kpi-card tone-green">
           <div className="pm-kpi-head">
             <span className="pm-kpi-icon">
-              <CheckCircle2 size={18} />
+              <CheckCircle2 size={19} />
             </span>
-            <h3>밀착상담 출석률</h3>
+            <h3 className="pm-kpi-title">밀착상담 출석률</h3>
           </div>
           <div className="pm-kpi-body">
-            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+              <strong className="pm-kpi-number">
+                {kpiMetrics.closeCounselRate}
+                <small>%</small>
+              </strong>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#166534' }}>
+                ({kpiMetrics.totalAttendedSessions}회 / 총 {kpiMetrics.totalTargetSessions}회)
+              </span>
+            </div>
           </div>
         </div>
 
         <div className="pm-kpi-card tone-yellow">
           <div className="pm-kpi-head">
             <span className="pm-kpi-icon">
-              <Award size={18} />
+              <Award size={19} />
             </span>
-            <h3>수료 완료</h3>
+            <h3 className="pm-kpi-title">수료 완료</h3>
           </div>
           <div className="pm-kpi-body">
-            <span className="pm-kpi-placeholder">세부내용 추가 예정</span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' }}>
+              <strong className="pm-kpi-number">
+                {kpiMetrics.completionRate}
+                <small>%</small>
+              </strong>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: '#854D0E' }}>
+                ({kpiMetrics.completedCount}명 / {kpiMetrics.totalCount}명)
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 2. 열별 필터 바 (기수 / 유형 / 연도 / 최초 상담일) */}
+      {/* 2. 열별 필터 바 */}
       <div className="crm-filter-bar">
         <div className="search">
           <Search size={17} />
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="이름, 기수, 유형, 연도, 최초 상담일 검색..."
+            placeholder="이름, 기수, 유형, 초기 상담일, 최종 수료일, 연도 검색..."
           />
         </div>
 
@@ -6962,21 +8392,21 @@ function ParticipantManagementSection({
           <option value="ALL">연도 전체</option>
           {filterOptions.years.map((y) => (
             <option key={y} value={y}>
-              {y}년
+              {y}
             </option>
           ))}
         </select>
 
         <select
           className="crm-filter-select"
-          aria-label="최초 상담일 필터"
+          aria-label="초기 상담일 필터"
           value={firstDateFilter}
           onChange={(e) => setFirstDateFilter(e.target.value)}
         >
-          <option value="ALL">최초 상담일 전체</option>
+          <option value="ALL">초기 상담일 전체</option>
           {filterOptions.firstDates.map((d) => (
             <option key={d} value={d}>
-              {d}
+              {formatYMD(d)}
             </option>
           ))}
         </select>
@@ -6988,58 +8418,96 @@ function ParticipantManagementSection({
         )}
       </div>
 
-      {/* 3. 아래 두 칸 분할: 좌측 테이블(이름·기수·유형·연도·최초 상담일·상세) + 우측 상세정보 확인 칸 */}
+      {/* 열 일괄 정렬 바 ([사후연계]·[사후관리]와 동일 컴포넌트) */}
+      {batchSortOpen && (
+        <PriorityBatchSortBar
+          columns={[
+            { key: 'name', label: '이름', type: 'default' },
+            { key: 'cohort', label: '기수', type: 'default' },
+            { key: 'program_type', label: '유형', type: 'program_type' },
+            { key: 'first_consult_date', label: '초기 상담일', type: 'default' },
+            { key: 'completion_date', label: '최종 수료일', type: 'default' },
+            { key: 'close_counsel_count', label: '밀착상담', type: 'default' },
+            { key: 'year', label: '연도', type: 'default' }
+          ]}
+          rules={batchRules}
+          active={batchSortActive}
+          onChange={(nextRules) => onApplyBatchRules?.(nextRules)}
+          onReset={() => onResetBatchRules?.()}
+        />
+      )}
+
+      {/* 3. 아래 두 칸 분할: 좌측 테이블(순번/이름/기수/유형/연도/초기 상담일/최종 수료일/밀착상담/상세) + 우측 상세정보 */}
       <div className={`pm-split-workspace ${selectedParticipant ? 'has-inspector' : ''}`}>
         <div className="table-wrap grid-lined-wrap pm-table-box">
-          <table className="grid-lined-table" style={{ textAlign: 'center' }}>
-            <thead>
-              <tr>
-                {selectMode && (
-                  <th style={{ width: '44px', textAlign: 'center', verticalAlign: 'middle' }}>
+          <div className="pm-table-scroll-area">
+            <table className="grid-lined-table pm-participants-table" style={{ textAlign: 'center', tableLayout: 'fixed', width: '100%' }}>
+              <colgroup>
+                <col style={{ width: '36px' }} />
+                <col style={{ width: '48px' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '9%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '9%' }} />
+                <col style={{ width: '64px' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th style={{ width: '36px', textAlign: 'center', verticalAlign: 'middle' }}>
                     <input
                       type="checkbox"
                       aria-label="전체 선택"
                       checked={
-                        filteredParticipants.length > 0 &&
-                        filteredParticipants.every((p) => selectedIds.includes(p.id))
+                        paginatedParticipants.length > 0 &&
+                        paginatedParticipants.every((p) => selectedIds.includes(p.id))
                       }
-                      onChange={() => onToggleSelectAllRows?.(filteredParticipants)}
+                      onChange={() => onToggleSelectAllRows?.(paginatedParticipants)}
                     />
                   </th>
-                )}
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>이름</th>
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>기수</th>
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>유형</th>
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>연도</th>
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>최초 상담일</th>
-                <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>상세</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredParticipants.length === 0 ? (
-                <tr>
-                  <td colSpan={selectMode ? 7 : 6} className="empty">
-                    조건에 일치하는 참여자가 없습니다.
-                  </td>
+                  <th style={{ width: '48px', textAlign: 'center', verticalAlign: 'middle' }}>순번</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>이름</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>기수</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>유형</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>연도</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', paddingInline: '4px' }}>초기 상담일</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', paddingInline: '4px' }}>최종 수료일</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>밀착상담</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>상세</th>
                 </tr>
-              ) : (
-                filteredParticipants.map((p) => {
-                  const meta = parseParticipantMeta(p);
-                  const fDate = getFirstConsultDate(p);
-                  const cohortSt = getCohortStyle(p.cohort);
-                  const typeSt = getParticipantTypeStyle(meta.program_type);
-                  const isViewing = selectedParticipant?.id === p.id;
-                  const isChecked = selectedIds.includes(p.id);
+              </thead>
+              <tbody>
+                {paginatedParticipants.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="empty">
+                      조건에 일치하는 참여자가 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedParticipants.map((p, rowIdx) => {
+                    const rowNumber = (safeCurrentPage - 1) * ITEMS_PER_PAGE + rowIdx + 1;
+                    const meta = parseParticipantMeta(p);
+                    const fDate = formatYMD(getFirstConsultDateRaw(p));
+                    const cDate = formatYMD(getCompletionDateRaw(p));
+                    const closeCount = getCloseCounselingCount(p);
+                    const cohortSt = getCohortStyle(p.cohort);
+                    const typeSt = getParticipantTypeStyle(meta.program_type);
+                    const yearSt = getParticipantYearStyle(meta.year);
+                    const isViewing = selectedParticipant?.id === p.id;
+                    const isChecked = selectedIds.includes(p.id);
 
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`clickable-row ${isViewing ? 'active-row' : ''} ${
-                        isChecked ? 'selected-row' : ''
-                      }`}
-                      onClick={() => setSelectedId(p.id)}
-                    >
-                      {selectMode && (
+                    return (
+                      <tr
+                        key={p.id}
+                        className={`clickable-row ${isViewing ? 'active-row' : ''} ${
+                          isChecked ? 'selected-row' : ''
+                        }`}
+                        onClick={() =>
+                          setSelectedId((prev) => (prev === p.id ? null : p.id))
+                        }
+                      >
                         <td
                           style={{ textAlign: 'center', verticalAlign: 'middle' }}
                           onClick={(e) => e.stopPropagation()}
@@ -7051,63 +8519,147 @@ function ParticipantManagementSection({
                             onChange={() => onToggleSelectId?.(p.id)}
                           />
                         </td>
-                      )}
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                        <b>{p.name || '-'}</b>
-                      </td>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                        <span
-                          className="type-color-badge"
+                        <td
                           style={{
-                            backgroundColor: cohortSt.bg,
-                            color: cohortSt.text,
-                            borderColor: cohortSt.border
+                            textAlign: 'center',
+                            verticalAlign: 'middle',
+                            color: '#64748b',
+                            fontWeight: 600,
+                            fontVariantNumeric: 'tabular-nums'
                           }}
                         >
-                          {p.cohort || '-'}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                        <span
-                          className="type-color-badge"
-                          style={{
-                            backgroundColor: typeSt.bg,
-                            color: typeSt.text,
-                            borderColor: typeSt.border
-                          }}
+                          {rowNumber}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', paddingInline: '6px' }}>
+                          <div className="linkage-name-cell pm-name-hover-item">
+                            <span className="linkage-profile-circle" aria-hidden="true">
+                              <svg
+                                viewBox="0 0 36 36"
+                                width="100%"
+                                height="100%"
+                                fill="none"
+                                xmlns="http://www.w3.org/2000/svg"
+                              >
+                                <rect width="36" height="36" fill="#CBD5E1" />
+                                <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                                <path
+                                  d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                                  fill="#FFFFFF"
+                                />
+                              </svg>
+                            </span>
+                            <b className="linkage-name-text">{p.name || '-'}</b>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          <span
+                            className="type-color-badge pm-pill-hover"
+                            style={{
+                              backgroundColor: cohortSt.bg,
+                              color: cohortSt.text,
+                              borderColor: cohortSt.border
+                            }}
+                          >
+                            {p.cohort || '-'}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          <span
+                            className="type-color-badge pm-pill-hover"
+                            style={{
+                              backgroundColor: typeSt.bg,
+                              color: typeSt.text,
+                              borderColor: typeSt.border
+                            }}
+                          >
+                            {meta.program_type || '-'}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          {meta.year ? (
+                            <span
+                              className="type-color-badge pm-pill-hover"
+                              style={{
+                                backgroundColor: yearSt.bg,
+                                color: yearSt.text,
+                                borderColor: yearSt.border
+                              }}
+                            >
+                              {meta.year}
+                            </span>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', paddingInline: '4px', fontSize: '13.5px' }}>
+                          {fDate}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', paddingInline: '4px', fontSize: '13.5px' }}>
+                          {cDate}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <b>{closeCount}회</b>
+                        </td>
+                        <td
+                          style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          {meta.program_type || '-'}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                        {meta.year ? `${meta.year}년` : '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>{fDate}</td>
-                      <td
-                        style={{ textAlign: 'center', verticalAlign: 'middle' }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          className={`profile-open-btn ${isViewing ? 'is-viewing' : ''}`}
-                          onClick={() => {
-                            setSelectedId(p.id);
-                            setDetailTab('basic');
-                          }}
-                        >
-                          보기
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                          <button
+                            type="button"
+                            className={`profile-open-btn ${isViewing ? 'is-viewing' : ''}`}
+                            onClick={() => {
+                              setSelectedId(p.id);
+                              setDetailTab('basic');
+                            }}
+                          >
+                            보기
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
           <div className="pm-table-footer">
             <span>
-              총 <b>{filteredParticipants.length}</b>명 표시 (전체 {participants.length}명)
+              총 <b>{filteredParticipants.length}</b>명 (전체 {participants.length}명)
             </span>
+
+            <div className="pm-pagination" role="navigation" aria-label="참여자 목록 페이지 이동">
+              <button
+                type="button"
+                className="pm-page-btn"
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                aria-label="이전 페이지"
+              >
+                <ChevronLeft size={15} />
+              </button>
+
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  className={`pm-page-btn ${safeCurrentPage === pageNum ? 'active' : ''}`}
+                  onClick={() => setCurrentPage(pageNum)}
+                >
+                  {pageNum}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                className="pm-page-btn"
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                aria-label="다음 페이지"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -7116,8 +8668,33 @@ function ParticipantManagementSection({
           <aside className="panel pm-inspector-panel">
             <div className="pm-inspector-head">
               <div className="pm-inspector-profile">
-                <div className="pm-inspector-avatar">
-                  {selectedParticipant.name?.slice(0, 1) || '참'}
+                {/* 인스타그램 기본 프로필 실루엣 아이콘 */}
+                <div
+                  className="pm-inspector-avatar"
+                  aria-label="기본 프로필"
+                  style={{
+                    backgroundColor: '#e2e8f0',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 36 36"
+                    width="100%"
+                    height="100%"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <rect width="36" height="36" fill="#CBD5E1" />
+                    <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                    <path
+                      d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                      fill="#FFFFFF"
+                    />
+                  </svg>
                 </div>
                 <div>
                   <div className="pm-inspector-title-row">
@@ -7146,8 +8723,9 @@ function ParticipantManagementSection({
                     </span>
                   </div>
                   <p className="muted" style={{ fontSize: 13, margin: '4px 0 0' }}>
-                    {parseParticipantMeta(selectedParticipant).year}년 ·{' '}
-                    {parseParticipantMeta(selectedParticipant).program_type}
+                    {parseParticipantMeta(selectedParticipant).year} ·{' '}
+                    {parseParticipantMeta(selectedParticipant).program_type} · 밀착상담{' '}
+                    {selectedCloseCounselingLogs.length}회
                   </p>
                 </div>
               </div>
@@ -7175,7 +8753,8 @@ function ParticipantManagementSection({
             <div className="pm-inspector-tabs">
               {[
                 { key: 'basic', label: '기본정보' },
-                { key: 'history', label: '연계·상담 이력' },
+                { key: 'linkage', label: '연계 이력' },
+                { key: 'counseling', label: `밀착상담 이력 (${selectedCloseCounselingLogs.length})` },
                 { key: 'note', label: '특이사항' }
               ].map((t) => (
                 <button
@@ -7208,11 +8787,25 @@ function ParticipantManagementSection({
                   </div>
                   <div className="summary-line">
                     <span>연도</span>
-                    <b>{parseParticipantMeta(selectedParticipant).year || '-'}년</b>
+                    <b>{parseParticipantMeta(selectedParticipant).year || '-'}</b>
                   </div>
                   <div className="summary-line">
-                    <span>최초 상담일</span>
-                    <b>{getFirstConsultDate(selectedParticipant)}</b>
+                    <span>초기 상담일</span>
+                    <b>{formatYMD(getFirstConsultDateRaw(selectedParticipant))}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>최종 수료일</span>
+                    <b>{formatYMD(getCompletionDateRaw(selectedParticipant))}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>밀착상담</span>
+                    <b>
+                      {selectedCloseCounselingLogs.length}회 / 총{' '}
+                      {CLOSE_COUNSELING_MAX_BY_TYPE[
+                        parseParticipantMeta(selectedParticipant).program_type
+                      ] || 2}
+                      회
+                    </b>
                   </div>
                   <div className="summary-line">
                     <span>참여 상태</span>
@@ -7225,23 +8818,26 @@ function ParticipantManagementSection({
                 </div>
               )}
 
-              {detailTab === 'history' && (
+              {detailTab === 'linkage' && (
                 <div className="pm-info-section">
                   <h4>
-                    <Clock size={15} /> 연계·상담 이력 ({selectedParticipantLogs.length}건)
+                    <Link2 size={15} /> 사후연계 이력 ({selectedParticipantLinkageLogs.length}건)
                   </h4>
-                  {selectedParticipantLogs.length === 0 ? (
-                    <Empty text="연결된 사후연계·상담 기록이 없습니다." />
+                  {selectedParticipantLinkageLogs.length === 0 ? (
+                    <Empty text="연결된 사후연계 기록이 없습니다." />
                   ) : (
                     <div className="profile-history-stack">
-                      {selectedParticipantLogs.map((log, idx) => {
+                      {selectedParticipantLinkageLogs.map((log, idx) => {
                         const lm = parseLinkageMeta(log);
                         return (
                           <div key={log.id || idx} className="profile-history-card">
                             <div className="profile-history-head">
-                              <span>{log.consulted_at || '-'}</span>
+                              <span>{formatYMD(log.consulted_at)}</span>
                               <span className="pill">{lm.program || '없음'}</span>
                             </div>
+                            <p style={{ margin: '4px 0 2px', fontSize: '12.5px', color: '#475569' }}>
+                              서류 상태: <b>{lm.doc_status}</b>
+                            </p>
                             <p>{lm.note || '메모 없음'}</p>
                           </div>
                         );
@@ -7251,24 +8847,4461 @@ function ParticipantManagementSection({
                 </div>
               )}
 
+              {detailTab === 'counseling' && (
+                <div className="pm-info-section">
+                  <h4>
+                    <Clock size={15} /> 밀착상담 이력 ({selectedCloseCounselingLogs.length}회)
+                  </h4>
+
+                  <form
+                    onSubmit={handleAddCloseCounseling}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      padding: '10px',
+                      borderRadius: '10px',
+                      backgroundColor: '#f8fafc',
+                      border: '1px solid #cbd5e1',
+                      marginBottom: '12px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <input
+                        type="date"
+                        required
+                        value={newCounselDate}
+                        onChange={(e) => setNewCounselDate(e.target.value)}
+                        style={{
+                          flex: 1,
+                          padding: '6px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '13px'
+                        }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="상담자"
+                        value={newCounselManager}
+                        onChange={(e) => setNewCounselManager(e.target.value)}
+                        style={{
+                          width: '96px',
+                          padding: '6px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '13px'
+                        }}
+                      />
+                    </div>
+                    <textarea
+                      rows="2"
+                      placeholder="밀착상담 내용을 입력하세요 (미입력 시에도 추가 가능)"
+                      value={newCounselContent}
+                      onChange={(e) => setNewCounselContent(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '13px',
+                        resize: 'vertical'
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="primary"
+                      style={{ alignSelf: 'flex-end', padding: '6px 12px', fontSize: '13px' }}
+                    >
+                      + 밀착상담 추가
+                    </button>
+                  </form>
+
+                  <div
+                    onClick={() => setCounselingHistoryOpen((prev) => !prev)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '9px 12px',
+                      borderRadius: '9px',
+                      backgroundColor: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      marginBottom: counselingHistoryOpen ? '10px' : 0
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '13.5px', fontWeight: 700, color: '#1e293b' }}>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '18px',
+                          height: '18px',
+                          borderRadius: '4px',
+                          backgroundColor: '#ffffff',
+                          border: '1px solid #cbd5e1',
+                          color: '#334155',
+                          fontSize: '11px',
+                          fontWeight: 700
+                        }}
+                      >
+                        {counselingHistoryOpen ? '▼' : '▶'}
+                      </span>
+                      전체 밀착상담 이력 ({selectedCloseCounselingLogs.length}건)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCounselingHistoryOpen((prev) => !prev);
+                      }}
+                      style={{
+                        border: '1px solid #cbd5e1',
+                        background: '#ffffff',
+                        color: '#334155',
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        padding: '3px 9px',
+                        fontSize: '12px',
+                        fontWeight: 600
+                      }}
+                    >
+                      {counselingHistoryOpen ? '전체 닫기' : '전체 펼치기'}
+                    </button>
+                  </div>
+
+                  {counselingHistoryOpen && (
+                    selectedCloseCounselingLogs.length === 0 ? (
+                      <Empty text="등록된 밀착상담 이력이 없습니다." />
+                    ) : (
+                      <div className="profile-history-stack">
+                        {selectedCloseCounselingLogs.map((item, idx) => (
+                          <div key={item.id || `counsel-${idx}`} className="profile-history-card">
+                            <div className="profile-history-head">
+                              <span>
+                                <b>{selectedCloseCounselingLogs.length - idx}회차</b> ·{' '}
+                                {formatYMD(item.date)}
+                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                {item.manager && <span className="pill">{item.manager}</span>}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCloseCounseling(item.id)}
+                                  title="이력 삭제"
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#dc2626',
+                                    cursor: 'pointer',
+                                    padding: '2px 4px',
+                                    fontSize: '12px',
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  삭제
+                                </button>
+                              </div>
+                            </div>
+                            <p>{item.content || '-'}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
               {detailTab === 'note' && (
                 <div className="pm-info-section">
                   <h4>특이사항 메모</h4>
-                  <div className="profile-history-card">
-                    <p>
-                      {parseParticipantMeta(selectedParticipant).note ||
-                        '등록된 특이사항이 없습니다.'}
-                    </p>
-                  </div>
+                  <form
+                    onSubmit={handleSaveDirectNote}
+                    style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+                  >
+                    <textarea
+                      rows="6"
+                      placeholder="참여자 특이사항을 직접 입력하고 저장할 수 있습니다."
+                      value={directNoteDraft}
+                      onChange={(e) => {
+                        setDirectNoteDraft(e.target.value);
+                        if (directNoteSavedMsg) setDirectNoteSavedMsg('');
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: '1px solid #cbd5e1',
+                        backgroundColor: '#ffffff',
+                        fontSize: '13.5px',
+                        lineHeight: 1.55,
+                        resize: 'vertical'
+                      }}
+                    />
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px'
+                      }}
+                    >
+                      <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#15803d' }}>
+                        {directNoteSavedMsg}
+                      </span>
+                      <button
+                        type="submit"
+                        className="primary"
+                        disabled={savingDirectNote}
+                        style={{ padding: '6px 14px', fontSize: '13px' }}
+                      >
+                        {savingDirectNote ? '저장 중...' : '특이사항 저장'}
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
             </div>
           </aside>
         )}
       </div>
+
+      {/* 상단 반 카드 제목 및 기수 즉시 수정 창 */}
+      {classEditModalOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+              setClassEditModalOpen(false);
+            }
+          }}
+        >
+          <div className="modal" style={{ maxWidth: '440px' }}>
+            <div className="modal-head">
+              <div>
+                <p className="eyebrow">CLASS CARD EDIT</p>
+                <h2>반 제목 및 기수 수정</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => {
+                  persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+                  setClassEditModalOpen(false);
+                }}
+              >
+                <X />
+              </button>
+            </div>
+
+            <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+              <label className="wide">
+                제목
+                <input
+                  type="text"
+                  placeholder="예: 수목오후반"
+                  value={classCardTitle}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setClassCardTitle(nextVal);
+                  }}
+                  onBlur={() => {
+                    persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+                  }}
+                />
+              </label>
+
+              <label className="wide">
+                기수
+                <input
+                  type="text"
+                  placeholder="예: 1기 / 2기 / 4기 / 6기"
+                  value={classCardCohorts}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setClassCardCohorts(nextVal);
+                  }}
+                  onBlur={() => {
+                    persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="modal-actions" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+                  setClassEditModalOpen(false);
+                }}
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
 
-export default App;
+const GUIDE_LOCAL_STORAGE_KEY = 'cheongdoji_shared_participant_guides';
 
+const DEFAULT_GUIDE_TEMPLATES = [
+  {
+    id: 'sample-1',
+    title: '초기상담 예약 안내 문자',
+    content:
+      '안녕하세요, 전북청년도전지원사업단입니다.\n[이름]님, 신청해주신 청년도전지원사업 초기상담 일정 안내드립니다.\n\n■ 일시: 00월 00일(요일) 00:00\n■ 장소: 전북청년도전지원사업단 상담실\n■ 준비물: 신분증 지참\n\n일정 변경이 필요하신 경우 미리 연락 부탁드립니다. 감사합니다.',
+    created_by: '사업단 공용',
+    created_at: new Date().toISOString()
+  },
+  {
+    id: 'sample-2',
+    title: '유선상담 부재중 시 안내 문자',
+    content:
+      '안녕하세요, 전북청년도전지원사업단입니다.\n[이름]님, 청년도전지원사업 상담 안내차 연락드렸으나 부재중이셔서 문자 남깁니다.\n\n확인하시는 대로 편하신 시간에 회신 또는 연락 주시면 안내 도와드리겠습니다.\n감사합니다.',
+    created_by: '사업단 공용',
+    created_at: new Date().toISOString()
+  }
+];
+
+function ParticipantGuidesSection({ supabase, currentUserName = '매니저' }) {
+  const [guides, setGuides] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [copiedId, setCopiedId] = useState(null);
+  const [useLocalFallback, setUseLocalFallback] = useState(false);
+
+  // 등록/수정 모달 상태 (가로 폭은 페이지의 반)
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingGuide, setEditingGuide] = useState(null);
+  const [titleInput, setTitleInput] = useState('');
+  const [contentInput, setContentInput] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const loadLocalGuides = () => {
+    try {
+      const raw = localStorage.getItem(GUIDE_LOCAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    localStorage.setItem(GUIDE_LOCAL_STORAGE_KEY, JSON.stringify(DEFAULT_GUIDE_TEMPLATES));
+    return DEFAULT_GUIDE_TEMPLATES;
+  };
+
+  const saveLocalGuides = (nextList) => {
+    try {
+      localStorage.setItem(GUIDE_LOCAL_STORAGE_KEY, JSON.stringify(nextList));
+    } catch (_) {}
+    setGuides(nextList);
+  };
+
+  // 모든 매니저 공용 데이터 조회 (user_id 필터 없이 전체 조회)
+  const fetchGuides = async () => {
+    if (!supabase) {
+      setUseLocalFallback(true);
+      setGuides(loadLocalGuides());
+      return;
+    }
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('participant_guides')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      // 테이블이 아직 생성되지 않은 경우 localStorage로 폴백
+      setUseLocalFallback(true);
+      setGuides(loadLocalGuides());
+    } else {
+      setUseLocalFallback(false);
+      setGuides(data || []);
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchGuides();
+
+    if (!supabase) return;
+    const channel = supabase
+      .channel('public-participant-guides')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'participant_guides' },
+        () => fetchGuides()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase]);
+
+  const openCreateModal = () => {
+    setEditingGuide(null);
+    setTitleInput('');
+    setContentInput('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (guide) => {
+    setEditingGuide(guide);
+    setTitleInput(guide.title || '');
+    setContentInput(guide.content || '');
+    setModalOpen(true);
+  };
+
+  const handleSaveGuide = async (e) => {
+    e.preventDefault();
+    const cleanTitle = titleInput.trim();
+    const cleanContent = contentInput.trim();
+    if (!cleanTitle || !cleanContent) return;
+
+    setSaving(true);
+    try {
+      if (useLocalFallback || !supabase) {
+        if (editingGuide) {
+          const next = guides.map((g) =>
+            g.id === editingGuide.id
+              ? { ...g, title: cleanTitle, content: cleanContent, updated_at: new Date().toISOString() }
+              : g
+          );
+          saveLocalGuides(next);
+        } else {
+          const newItem = {
+            id: 'guide_' + Date.now(),
+            title: cleanTitle,
+            content: cleanContent,
+            created_by: currentUserName,
+            created_at: new Date().toISOString()
+          };
+          saveLocalGuides([newItem, ...guides]);
+        }
+        setModalOpen(false);
+        return;
+      }
+
+      if (editingGuide) {
+        const { error } = await supabase
+          .from('participant_guides')
+          .update({
+            title: cleanTitle,
+            content: cleanContent,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', editingGuide.id);
+
+        if (error) {
+          alert('수정 중 오류가 발생했습니다: ' + error.message);
+          return;
+        }
+      } else {
+        const { error } = await supabase.from('participant_guides').insert({
+          title: cleanTitle,
+          content: cleanContent,
+          created_by: currentUserName
+        });
+
+        if (error) {
+          alert('등록 중 오류가 발생했습니다: ' + error.message);
+          return;
+        }
+      }
+
+      setModalOpen(false);
+      await fetchGuides();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteGuide = async (guide) => {
+    if (!confirm(`'${guide.title}' 안내 문구를 삭제할까요? (모든 매니저 화면에서 삭제됩니다)`)) {
+      return;
+    }
+
+    if (useLocalFallback || !supabase) {
+      saveLocalGuides(guides.filter((g) => g.id !== guide.id));
+      return;
+    }
+
+    const { error } = await supabase
+      .from('participant_guides')
+      .delete()
+      .eq('id', guide.id);
+
+    if (error) {
+      alert('삭제 중 오류가 발생했습니다: ' + error.message);
+      return;
+    }
+    await fetchGuides();
+  };
+
+  const handleCopyText = async (guide) => {
+    const text = guide.content || '';
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopiedId(guide.id);
+    setTimeout(() => {
+      setCopiedId((prev) => (prev === guide.id ? null : prev));
+    }, 1800);
+  };
+
+  const filteredGuides = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return guides;
+    return guides.filter(
+      (g) =>
+        String(g.title || '').toLowerCase().includes(q) ||
+        String(g.content || '').toLowerCase().includes(q)
+    );
+  }, [guides, searchQuery]);
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">SHARED MESSAGE TEMPLATES</p>
+          <h1>참여자 안내</h1>
+          <p className="muted">
+            초기상담 예약 안내, 부재중 안내 등 모든 매니저가 공용으로 사용하는 문자 양식을 등록하고 바로 복사해 사용합니다.
+          </p>
+        </div>
+
+        <button type="button" className="primary" onClick={openCreateModal}>
+          <Plus size={17} /> 참여자 안내 등록
+        </button>
+      </div>
+
+      <div className="toolbar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="안내 제목 또는 문자 내용 검색"
+          />
+        </div>
+        <span className="count">
+          공용 양식 총 <b>{filteredGuides.length}</b>건
+        </span>
+      </div>
+
+      {loading ? (
+        <div className="panel">
+          <Empty text="공용 참여자 안내 양식을 불러오는 중입니다..." />
+        </div>
+      ) : filteredGuides.length === 0 ? (
+        <div className="panel">
+          <Empty text="등록된 참여자 안내 문자가 없습니다. 우측 상단 [참여자 안내 등록] 버튼을 눌러 양식을 추가해 주세요." />
+        </div>
+      ) : (
+        <div className="guide-cards-grid">
+          {filteredGuides.map((guide) => {
+            const isCopied = copiedId === guide.id;
+            return (
+              <section key={guide.id} className="panel guide-card">
+                <div className="guide-card-head">
+                  <div className="guide-card-title-wrap">
+                    <h3 className="guide-card-title">{guide.title}</h3>
+                    {guide.created_by && (
+                      <span className="pill">작성: {guide.created_by}</span>
+                    )}
+                  </div>
+
+                  <div className="guide-card-actions">
+                    <button
+                      type="button"
+                      className={'guide-copy-btn ' + (isCopied ? 'copied' : '')}
+                      onClick={() => handleCopyText(guide)}
+                    >
+                      {isCopied ? <Check size={14} /> : <Copy size={14} />}
+                      <span>{isCopied ? '복사 완료' : '내용 복사'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="guide-sub-btn"
+                      onClick={() => openEditModal(guide)}
+                      title="수정"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="guide-sub-btn danger-icon"
+                      onClick={() => handleDeleteGuide(guide)}
+                      title="삭제"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="guide-card-body">
+                  <pre className="guide-content-box">{guide.content}</pre>
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 참여자 안내 등록/수정 창 (가로 폭: 페이지의 반 50%) */}
+      {modalOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModalOpen(false);
+          }}
+        >
+          <div className="modal guide-half-modal">
+            <div className="modal-head">
+              <div>
+                <p className="eyebrow">SHARED GUIDE TEMPLATE</p>
+                <h2>{editingGuide ? '참여자 안내 수정' : '참여자 안내 등록'}</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setModalOpen(false)}
+              >
+                <X />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveGuide}>
+              <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                <label className="wide">
+                  안내 제목
+                  <input
+                    type="text"
+                    required
+                    placeholder="예: 초기상담 예약 안내 문자 / 유선상담 부재중 안내"
+                    value={titleInput}
+                    onChange={(e) => setTitleInput(e.target.value)}
+                  />
+                </label>
+
+                <label className="wide">
+                  문자 안내 내용 (모든 매니저 공용)
+                  <textarea
+                    rows="10"
+                    required
+                    placeholder="참여자에게 발송할 문자 양식 내용을 자유롭게 작성해 주세요."
+                    value={contentInput}
+                    onChange={(e) => setContentInput(e.target.value)}
+                    style={{ lineHeight: 1.65 }}
+                  />
+                </label>
+              </div>
+
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setModalOpen(false)}
+                >
+                  취소
+                </button>
+                <button type="submit" className="primary" disabled={saving}>
+                  {saving ? '저장 중...' : editingGuide ? '수정 완료' : '공용 등록하기'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+
+
+
+const BOARD_LOCAL_STORAGE_KEY = 'cheongdoji_shared_manager_board_v1';
+
+const BOARD_REACTIONS = [
+  { key: 'heart', emoji: '❤️', label: '하트' },
+  { key: 'laugh', emoji: '😂', label: '웃음' },
+  { key: 'sad', emoji: '😢', label: '슬픔' },
+  { key: 'thumbs', emoji: '👍', label: '최고' },
+  { key: 'clap', emoji: '👏', label: '응원' }
+];
+
+const DEFAULT_BOARD_POSTS = [
+  {
+    id: 'board-welcome-1',
+    author_id: 'system-shared',
+    author_name: '사업단 공용',
+    author_role: '운영 안내',
+    content:
+      '매니저 공용 게시판이 개설되었습니다! 자유로운 건의사항, 업무 팁, 공유하고 싶은 이야기나 사진 등을 편하게 올려주세요.',
+    images: [],
+    reactions: {
+      heart: ['사업단 공용'],
+      thumbs: ['사업단 공용']
+    },
+    comments: [
+      {
+        id: 'cmt-welcome-1',
+        author_id: 'system-shared',
+        author_name: '사업단 공용',
+        author_role: '운영 안내',
+        content: '댓글과 답글, 그리고 다양한 공감 이모지로 소통해 보세요!',
+        images: [],
+        created_at: new Date().toISOString(),
+        replies: []
+      }
+    ],
+    created_at: new Date().toISOString()
+  }
+];
+
+function formatBoardTimestamp(isoStr) {
+  if (!isoStr) return '';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return '';
+  const now = new Date();
+  const diffSec = Math.floor((now.getTime() - dt.getTime()) / 1000);
+  if (diffSec < 60) return '방금 전';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}분 전`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}시간 전`;
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  return `${y}.${m}.${d} ${hh}:${mm}`;
+}
+
+function getAvatarToneByName(name) {
+  const palette = [
+    { bg: '#dbeafe', color: '#1e40af', border: '#93c5fd' },
+    { bg: '#fce7f3', color: '#9d174d', border: '#f9a8d4' },
+    { bg: '#dcfce7', color: '#166534', border: '#86efac' },
+    { bg: '#fef3c7', color: '#92400e', border: '#fcd34d' },
+    { bg: '#ede9fe', color: '#5b21b6', border: '#c4b5fd' },
+    { bg: '#e0f2fe', color: '#075985', border: '#7dd3fc' }
+  ];
+  const str = String(name || '매니저');
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+  }
+  return palette[hash % palette.length];
+}
+
+function BoardCircleAvatar({ name = '매니저', size = 'md', photoUrl = '' }) {
+  const tone = getAvatarToneByName(name);
+  const sizeClass = size === 'small' ? 'small' : size === 'tiny' ? 'tiny' : '';
+
+  if (photoUrl) {
+    return (
+      <span
+        className={`board-circle-avatar ${sizeClass}`}
+        style={{ borderColor: tone.border, overflow: 'hidden', padding: 0 }}
+        aria-label={`${name} 프로필`}
+      >
+        <img
+          src={photoUrl}
+          alt={name}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className={`board-circle-avatar ${sizeClass}`}
+      style={{
+        backgroundColor: tone.bg,
+        borderColor: tone.border,
+        overflow: 'hidden',
+        padding: 0
+      }}
+      aria-label={`${name} 프로필`}
+    >
+      <svg
+        viewBox="0 0 36 36"
+        width="100%"
+        height="100%"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <circle cx="18" cy="18" r="18" fill={tone.bg} />
+        <circle cx="18" cy="13.5" r="5.8" fill={tone.color} fillOpacity="0.82" />
+        <path
+          d="M6.8 33.2C8.1 27.4 12.6 23.8 18 23.8C23.4 23.8 27.9 27.4 29.2 33.2"
+          fill={tone.color}
+          fillOpacity="0.82"
+        />
+      </svg>
+    </span>
+  );
+}
+
+function normalizeBoardPost(raw) {
+  const reactions =
+    raw?.reactions && typeof raw.reactions === 'object' && !Array.isArray(raw.reactions)
+      ? raw.reactions
+      : {};
+  const normalizedReactions = {};
+  BOARD_REACTIONS.forEach(({ key }) => {
+    const val = reactions[key];
+    if (Array.isArray(val)) {
+      normalizedReactions[key] = val;
+    } else if (typeof val === 'number' && val > 0) {
+      normalizedReactions[key] = Array.from({ length: val }, (_, i) => `legacy_${i}`);
+    } else {
+      normalizedReactions[key] = [];
+    }
+  });
+
+  const comments = Array.isArray(raw?.comments)
+    ? raw.comments.map((c, idx) => ({
+        id: c.id || `cmt_${idx}_${Date.now()}`,
+        author_id: c.author_id || '',
+        author_name: c.author_name || '매니저',
+        author_role: c.author_role || '',
+        content: c.content || '',
+        images: Array.isArray(c.images)
+          ? c.images.filter(Boolean)
+          : c.image_url
+          ? [c.image_url]
+          : [],
+        created_at: c.created_at || new Date().toISOString(),
+        updated_at: c.updated_at || null,
+        replies: Array.isArray(c.replies)
+          ? c.replies.map((rp, rIdx) => ({
+              id: rp.id || `rep_${rIdx}_${Date.now()}`,
+              author_id: rp.author_id || '',
+              author_name: rp.author_name || '매니저',
+              author_role: rp.author_role || '',
+              content: rp.content || '',
+              images: Array.isArray(rp.images)
+                ? rp.images.filter(Boolean)
+                : rp.image_url
+                ? [rp.image_url]
+                : [],
+              created_at: rp.created_at || new Date().toISOString(),
+              updated_at: rp.updated_at || null
+            }))
+          : []
+      }))
+    : [];
+
+  const images = Array.isArray(raw?.images)
+    ? raw.images.filter(Boolean)
+    : raw?.image_url
+    ? [raw.image_url]
+    : [];
+
+  return {
+    id: raw?.id || `post_${Date.now()}`,
+    author_id: raw?.author_id || '',
+    author_name: raw?.author_name || '매니저',
+    author_role: raw?.author_role || '',
+    content: raw?.content || '',
+    images,
+    reactions: normalizedReactions,
+    comments,
+    created_at: raw?.created_at || new Date().toISOString(),
+    updated_at: raw?.updated_at || null
+  };
+}
+
+function ManagerBoardSection({
+  supabase,
+  managers = [],
+  currentUserName = '매니저',
+  currentUserRole = '매니저',
+  currentUserId = null,
+  currentUserEmail = ''
+}) {
+  const [posts, setPosts] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activityFilter, setActivityFilter] = useState('ALL'); // 'ALL' | 'MY_POSTS' | 'MY_COMMENTED'
+  const [useLocalFallback, setUseLocalFallback] = useState(false);
+
+  // 새 글 작성 상태
+  const [newContent, setNewContent] = useState('');
+  const [newImages, setNewImages] = useState([]);
+  const [posting, setPosting] = useState(false);
+  const fileInputRef = useRef(null);
+
+  // 게시글 수정 상태
+  const [editingPostId, setEditingPostId] = useState(null);
+  const [editingPostContent, setEditingPostContent] = useState('');
+  const [editingPostImages, setEditingPostImages] = useState([]);
+  const editFileInputRef = useRef(null);
+
+  // 댓글 및 답글 입력/수정 상태 (이미지 첨부 포함)
+  const [commentInputs, setCommentInputs] = useState({});
+  const [commentImagesMap, setCommentImagesMap] = useState({});
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editingCommentText, setEditingCommentText] = useState('');
+  const [editingCommentImages, setEditingCommentImages] = useState([]);
+
+  const [replyOpenMap, setReplyOpenMap] = useState({});
+  const [replyInputs, setReplyInputs] = useState({});
+  const [replyImagesMap, setReplyImagesMap] = useState({});
+  const [editingReplyId, setEditingReplyId] = useState(null);
+  const [editingReplyText, setEditingReplyText] = useState('');
+  const [editingReplyImages, setEditingReplyImages] = useState([]);
+
+  // 무한 공감 거품 효과 상태
+  const [reactionBubbles, setReactionBubbles] = useState([]);
+  const bubbleSeqRef = useRef(0);
+
+  // 이미지 확대 라이트박스
+  const [lightboxSrc, setLightboxSrc] = useState(null);
+
+  const actorKey = currentUserId || currentUserName || '매니저';
+
+  const isOwnedByMe = (item) => {
+    if (!item) return false;
+    if (currentUserId && item.author_id) {
+      return item.author_id === currentUserId;
+    }
+    return String(item.author_name || '').trim() === String(currentUserName || '').trim();
+  };
+
+  const isManagerOnline = (mgr) => {
+    if (!mgr) return false;
+    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true) return true;
+    if (String(mgr.status || '').trim() === '로그인') return true;
+    if (mgr.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) return true;
+    if (
+      mgr.email &&
+      currentUserEmail &&
+      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    const cleanMgrName = stripRolePrefix(mgr.name).trim();
+    const cleanUserName = stripRolePrefix(currentUserName).trim();
+    if (cleanMgrName && cleanUserName && cleanMgrName === cleanUserName) return true;
+    return false;
+  };
+
+  const loadLocalPosts = () => {
+    try {
+      const raw = localStorage.getItem(BOARD_LOCAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.map(normalizeBoardPost);
+        }
+      }
+    } catch (_) {}
+    localStorage.setItem(BOARD_LOCAL_STORAGE_KEY, JSON.stringify(DEFAULT_BOARD_POSTS));
+    return DEFAULT_BOARD_POSTS.map(normalizeBoardPost);
+  };
+
+  const saveLocalPosts = (nextList) => {
+    const normalized = nextList.map(normalizeBoardPost);
+    try {
+      localStorage.setItem(BOARD_LOCAL_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {}
+    setPosts(normalized);
+  };
+
+  const fetchPosts = async () => {
+    if (!supabase) {
+      setUseLocalFallback(true);
+      setPosts(loadLocalPosts());
+      return;
+    }
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('manager_board_posts')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setUseLocalFallback(true);
+      setPosts(loadLocalPosts());
+    } else {
+      setUseLocalFallback(false);
+      setPosts((data || []).map(normalizeBoardPost));
+    }
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    fetchPosts();
+
+    if (!supabase) return;
+    const channel = supabase
+      .channel('public-manager-board')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'manager_board_posts' },
+        () => fetchPosts()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase]);
+
+  const compressImageFiles = (fileList, callback) => {
+    const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+
+    Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const img = new Image();
+              img.onload = () => {
+                const maxSide = 1280;
+                const scale =
+                  Math.max(img.width, img.height) > maxSide
+                    ? maxSide / Math.max(img.width, img.height)
+                    : 1;
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', 0.84));
+              };
+              img.onerror = () => resolve(String(reader.result || ''));
+              img.src = String(reader.result || '');
+            };
+            reader.readAsDataURL(file);
+          })
+      )
+    ).then((results) => {
+      callback(results.filter(Boolean));
+    });
+  };
+
+  const handleSelectNewImages = (e) => {
+    compressImageFiles(e.target.files, (encodedList) => {
+      setNewImages((prev) => [...prev, ...encodedList].slice(0, 4));
+    });
+    e.target.value = '';
+  };
+
+  const handleSelectEditImages = (e) => {
+    compressImageFiles(e.target.files, (encodedList) => {
+      setEditingPostImages((prev) => [...prev, ...encodedList].slice(0, 4));
+    });
+    e.target.value = '';
+  };
+
+  const handleSelectCommentImages = (postId, e) => {
+    compressImageFiles(e.target.files, (encodedList) => {
+      setCommentImagesMap((prev) => ({
+        ...prev,
+        [postId]: [...(prev[postId] || []), ...encodedList].slice(0, 3)
+      }));
+    });
+    e.target.value = '';
+  };
+
+  const handleSelectReplyImages = (commentId, e) => {
+    compressImageFiles(e.target.files, (encodedList) => {
+      setReplyImagesMap((prev) => ({
+        ...prev,
+        [commentId]: [...(prev[commentId] || []), ...encodedList].slice(0, 3)
+      }));
+    });
+    e.target.value = '';
+  };
+
+  // 게시글 등록
+  const handleCreatePost = async (e) => {
+    e.preventDefault();
+    const cleanText = newContent.trim();
+    if (!cleanText && newImages.length === 0) return;
+
+    setPosting(true);
+    try {
+      const draftPost = normalizeBoardPost({
+        id: 'post_' + Date.now(),
+        author_id: currentUserId || '',
+        author_name: currentUserName,
+        author_role: currentUserRole,
+        content: cleanText,
+        images: newImages,
+        reactions: {},
+        comments: [],
+        created_at: new Date().toISOString()
+      });
+
+      if (useLocalFallback || !supabase) {
+        saveLocalPosts([draftPost, ...posts]);
+        setNewContent('');
+        setNewImages([]);
+        return;
+      }
+
+      const { error } = await supabase.from('manager_board_posts').insert({
+        author_id: currentUserId || null,
+        author_name: currentUserName,
+        author_role: currentUserRole,
+        content: cleanText,
+        images: newImages,
+        reactions: draftPost.reactions,
+        comments: []
+      });
+
+      if (error) {
+        alert('게시글 등록 중 오류가 발생했습니다: ' + error.message);
+        return;
+      }
+
+      setNewContent('');
+      setNewImages([]);
+      await fetchPosts();
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  // 게시글 수정 시작/저장/삭제
+  const startEditPost = (post) => {
+    setEditingPostId(post.id);
+    setEditingPostContent(post.content || '');
+    setEditingPostImages(post.images || []);
+  };
+
+  const handleSaveEditPost = async (postId) => {
+    const cleanText = editingPostContent.trim();
+    if (!cleanText && editingPostImages.length === 0) return;
+
+    const updatedAt = new Date().toISOString();
+    const nextList = posts.map((p) =>
+      p.id === postId
+        ? { ...p, content: cleanText, images: editingPostImages, updated_at: updatedAt }
+        : p
+    );
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      setEditingPostId(null);
+      return;
+    }
+
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({
+        content: cleanText,
+        images: editingPostImages,
+        updated_at: updatedAt
+      })
+      .eq('id', postId);
+
+    if (error) {
+      alert('게시글 수정 중 오류가 발생했습니다: ' + error.message);
+      return;
+    }
+
+    setEditingPostId(null);
+    await fetchPosts();
+  };
+
+  const handleDeletePost = async (post) => {
+    if (!confirm('이 게시글을 삭제할까요? (모든 매니저 화면에서 삭제됩니다)')) return;
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(posts.filter((p) => p.id !== post.id));
+      return;
+    }
+
+    const { error } = await supabase.from('manager_board_posts').delete().eq('id', post.id);
+    if (error) {
+      alert('게시글 삭제 중 오류가 발생했습니다: ' + error.message);
+      return;
+    }
+    await fetchPosts();
+  };
+
+  // 무한 공감 추가 + 거품처럼 떠다니는 이모지 효과
+  const spawnReactionBubbles = (postId, reactionKey, emoji) => {
+    const batch = Array.from({ length: 4 }, (_, idx) => {
+      bubbleSeqRef.current += 1;
+      const id = `bubble_${Date.now()}_${bubbleSeqRef.current}_${idx}`;
+      return {
+        id,
+        postId,
+        reactionKey,
+        emoji,
+        driftX: Math.round((Math.random() - 0.5) * 44),
+        delayMs: idx * 55,
+        scale: (0.9 + Math.random() * 0.45).toFixed(2)
+      };
+    });
+
+    setReactionBubbles((prev) => [...prev, ...batch]);
+    setTimeout(() => {
+      const removeIds = new Set(batch.map((b) => b.id));
+      setReactionBubbles((prev) => prev.filter((b) => !removeIds.has(b.id)));
+    }, 1350);
+  };
+
+  const handleAddInfiniteReaction = async (post, reactionKey, emoji) => {
+    spawnReactionBubbles(post.id, reactionKey, emoji);
+
+    const currentReactors = Array.isArray(post.reactions?.[reactionKey])
+      ? post.reactions[reactionKey]
+      : [];
+    const nextReactors = [...currentReactors, actorKey];
+
+    const nextReactions = {
+      ...(post.reactions || {}),
+      [reactionKey]: nextReactors
+    };
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, reactions: nextReactions } : p
+    );
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ reactions: nextReactions })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
+  // 댓글 등록 (텍스트 + 이미지 첨부 가능)
+  const handleAddComment = async (post, e) => {
+    e.preventDefault();
+    const text = String(commentInputs[post.id] || '').trim();
+    const imgs = commentImagesMap[post.id] || [];
+    if (!text && imgs.length === 0) return;
+
+    const newComment = {
+      id: 'cmt_' + Date.now(),
+      author_id: currentUserId || '',
+      author_name: currentUserName,
+      author_role: currentUserRole,
+      content: text,
+      images: imgs,
+      created_at: new Date().toISOString(),
+      replies: []
+    };
+
+    const nextComments = [...(post.comments || []), newComment];
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+
+    setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
+    setCommentImagesMap((prev) => ({ ...prev, [post.id]: [] }));
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      alert('댓글 등록 중 오류가 발생했습니다: ' + error.message);
+      await fetchPosts();
+    }
+  };
+
+  // 댓글 수정/삭제
+  const handleSaveEditComment = async (post, commentId) => {
+    const cleanText = editingCommentText.trim();
+    if (!cleanText && editingCommentImages.length === 0) return;
+
+    const nextComments = (post.comments || []).map((c) =>
+      c.id === commentId
+        ? {
+            ...c,
+            content: cleanText,
+            images: editingCommentImages,
+            updated_at: new Date().toISOString()
+          }
+        : c
+    );
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+    setEditingCommentId(null);
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
+  const handleDeleteComment = async (post, commentId) => {
+    if (!confirm('이 댓글을 삭제할까요?')) return;
+
+    const nextComments = (post.comments || []).filter((c) => c.id !== commentId);
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
+  // 답글 등록 (텍스트 + 이미지 첨부 가능)
+  const handleAddReply = async (post, commentId, e) => {
+    e.preventDefault();
+    const text = String(replyInputs[commentId] || '').trim();
+    const imgs = replyImagesMap[commentId] || [];
+    if (!text && imgs.length === 0) return;
+
+    const newReply = {
+      id: 'rep_' + Date.now(),
+      author_id: currentUserId || '',
+      author_name: currentUserName,
+      author_role: currentUserRole,
+      content: text,
+      images: imgs,
+      created_at: new Date().toISOString()
+    };
+
+    const nextComments = (post.comments || []).map((c) =>
+      c.id === commentId
+        ? { ...c, replies: [...(c.replies || []), newReply] }
+        : c
+    );
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+
+    setReplyInputs((prev) => ({ ...prev, [commentId]: '' }));
+    setReplyImagesMap((prev) => ({ ...prev, [commentId]: [] }));
+    setReplyOpenMap((prev) => ({ ...prev, [commentId]: true }));
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      alert('답글 등록 중 오류가 발생했습니다: ' + error.message);
+      await fetchPosts();
+    }
+  };
+
+  // 답글 수정/삭제
+  const handleSaveEditReply = async (post, commentId, replyId) => {
+    const cleanText = editingReplyText.trim();
+    if (!cleanText && editingReplyImages.length === 0) return;
+
+    const nextComments = (post.comments || []).map((c) =>
+      c.id === commentId
+        ? {
+            ...c,
+            replies: (c.replies || []).map((rp) =>
+              rp.id === replyId
+                ? {
+                    ...rp,
+                    content: cleanText,
+                    images: editingReplyImages,
+                    updated_at: new Date().toISOString()
+                  }
+                : rp
+            )
+          }
+        : c
+    );
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+    setEditingReplyId(null);
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
+  const handleDeleteReply = async (post, commentId, replyId) => {
+    if (!confirm('이 답글을 삭제할까요?')) return;
+
+    const nextComments = (post.comments || []).map((c) =>
+      c.id === commentId
+        ? { ...c, replies: (c.replies || []).filter((rp) => rp.id !== replyId) }
+        : c
+    );
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({ comments: nextComments })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
+  const hasMyCommentOrReply = (post) => {
+    return (post.comments || []).some(
+      (c) =>
+        isOwnedByMe(c) ||
+        (c.replies || []).some((rp) => isOwnedByMe(rp))
+    );
+  };
+
+  const myWrittenCount = useMemo(
+    () => posts.filter((p) => isOwnedByMe(p)).length,
+    [posts, currentUserId, currentUserName]
+  );
+
+  const myCommentedCount = useMemo(
+    () => posts.filter((p) => hasMyCommentOrReply(p)).length,
+    [posts, currentUserId, currentUserName]
+  );
+
+  // [최근 공유된 사진] 가장 최근에 올린 6개 사진 추출 (게시글/댓글/답글 포함 최신순)
+  const recentSharedPhotos = useMemo(() => {
+    const items = [];
+    const sortedByRecent = [...posts].sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+
+    sortedByRecent.forEach((post) => {
+      (post.images || []).forEach((src, idx) => {
+        items.push({
+          key: `${post.id}_post_${idx}`,
+          postId: post.id,
+          src,
+          author: post.author_name,
+          createdAt: post.created_at
+        });
+      });
+
+      const reversedComments = [...(post.comments || [])].reverse();
+      reversedComments.forEach((cmt) => {
+        const reversedReplies = [...(cmt.replies || [])].reverse();
+        reversedReplies.forEach((rp, rIdx) => {
+          (rp.images || []).forEach((src, idx) => {
+            items.push({
+              key: `${post.id}_rep_${rp.id}_${idx}_${rIdx}`,
+              postId: post.id,
+              src,
+              author: rp.author_name,
+              createdAt: rp.created_at
+            });
+          });
+        });
+
+        (cmt.images || []).forEach((src, idx) => {
+          items.push({
+            key: `${post.id}_cmt_${cmt.id}_${idx}`,
+            postId: post.id,
+            src,
+            author: cmt.author_name,
+            createdAt: cmt.created_at
+          });
+        });
+      });
+    });
+
+    return items.slice(0, 6);
+  }, [posts]);
+
+  // [인기 게시글] 공감과 댓글이 가장 많은 게시글 5개 순서대로 나열
+  const popularPosts = useMemo(() => {
+    return [...posts]
+      .map((post) => {
+        const totalReactions = BOARD_REACTIONS.reduce(
+          (sum, r) => sum + (Array.isArray(post.reactions?.[r.key]) ? post.reactions[r.key].length : 0),
+          0
+        );
+        const totalComments = (post.comments || []).reduce(
+          (sum, c) => sum + 1 + (c.replies?.length || 0),
+          0
+        );
+        return {
+          post,
+          totalReactions,
+          totalComments,
+          score: totalReactions + totalComments
+        };
+      })
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return new Date(b.post.created_at || 0).getTime() - new Date(a.post.created_at || 0).getTime();
+      })
+      .slice(0, 5);
+  }, [posts]);
+
+  // 담당 매니저 목록 (등록된 managers 기반, 비어있으면 현재 로그인 사용자 표시)
+  const displayManagers = useMemo(() => {
+    const list = (managers || []).map((m) => ({
+      id: m.id || m.name,
+      name: stripRolePrefix(m.name).trim() || '매니저',
+      role: m.role || '매니저',
+      online: isManagerOnline(m)
+    }));
+    if (list.length > 0) {
+      return list.sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return a.name.localeCompare(b.name, 'ko');
+      });
+    }
+    return [
+      {
+        id: currentUserId || 'me',
+        name: stripRolePrefix(currentUserName).trim() || '매니저',
+        role: currentUserRole || '매니저',
+        online: true
+      }
+    ];
+  }, [managers, currentUserId, currentUserName, currentUserRole, currentUserEmail]);
+
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (activityFilter === 'MY_POSTS' && !isOwnedByMe(p)) return false;
+      if (activityFilter === 'MY_COMMENTED' && !hasMyCommentOrReply(p)) return false;
+
+      if (!q) return true;
+      const matchPost =
+        String(p.author_name || '').toLowerCase().includes(q) ||
+        String(p.content || '').toLowerCase().includes(q);
+      const matchComment = (p.comments || []).some(
+        (c) =>
+          String(c.author_name || '').toLowerCase().includes(q) ||
+          String(c.content || '').toLowerCase().includes(q) ||
+          (c.replies || []).some(
+            (rp) =>
+              String(rp.author_name || '').toLowerCase().includes(q) ||
+              String(rp.content || '').toLowerCase().includes(q)
+          )
+      );
+      return matchPost || matchComment;
+    });
+  }, [posts, searchQuery, activityFilter, currentUserId, currentUserName]);
+
+  const navigateToPost = (postId) => {
+    if (activityFilter !== 'ALL') {
+      setActivityFilter('ALL');
+    }
+    if (searchQuery) {
+      setSearchQuery('');
+    }
+    setTimeout(() => {
+      const el = document.getElementById(`board-post-${postId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('board-post-highlight');
+        setTimeout(() => {
+          el.classList.remove('board-post-highlight');
+        }, 1600);
+      }
+    }, 60);
+  };
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">SHARED MANAGER FEED</p>
+          <h1>게시판</h1>
+          <p className="muted">
+            모든 매니저에게 실시간으로 공유되는 공용 소통 피드입니다. 건의사항, 업무 이야기, 사진을 자유롭게 나누고 공감과 댓글로 소통해 보세요.
+          </p>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="작성자, 게시글, 댓글 내용 검색"
+          />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          {activityFilter !== 'ALL' && (
+            <button
+              type="button"
+              className="secondary"
+              style={{ height: '32px', padding: '0 10px', fontSize: '12.5px' }}
+              onClick={() => setActivityFilter('ALL')}
+            >
+              전체 글 보기
+            </button>
+          )}
+          <span className="count">
+            {activityFilter === 'MY_POSTS'
+              ? '내가 쓴 글 '
+              : activityFilter === 'MY_COMMENTED'
+              ? '댓글 단 글 '
+              : '공용 게시글 총 '}
+            <b>{filteredPosts.length}</b>건
+          </span>
+        </div>
+      </div>
+
+      {/* 3단 레이아웃: 왼쪽(내 활동 + 담당 매니저) | 중앙(피드) | 오른쪽(최근 공유된 사진 + 인기 게시글) */}
+      <div className="board-three-col-layout">
+        {/* 왼쪽 긴 네모 카드: [내 활동] + [담당 매니저] */}
+        <aside className="board-side-col board-left-rail">
+          <div className="panel board-left-tall-panel">
+            {/* [내 활동] */}
+            <div className="board-side-section">
+              <div className="board-side-head">
+                <h3>내 활동</h3>
+                <span>{currentUserName}</span>
+              </div>
+              <div className="board-my-activity-btns">
+                <button
+                  type="button"
+                  className={
+                    'board-activity-filter-btn ' +
+                    (activityFilter === 'MY_POSTS' ? 'active' : '')
+                  }
+                  onClick={() =>
+                    setActivityFilter((prev) => (prev === 'MY_POSTS' ? 'ALL' : 'MY_POSTS'))
+                  }
+                >
+                  <span className="board-activity-btn-left">
+                    <FileText size={15} />
+                    <span>내가 쓴 글</span>
+                  </span>
+                  <b className="board-activity-badge">{myWrittenCount}</b>
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    'board-activity-filter-btn ' +
+                    (activityFilter === 'MY_COMMENTED' ? 'active' : '')
+                  }
+                  onClick={() =>
+                    setActivityFilter((prev) =>
+                      prev === 'MY_COMMENTED' ? 'ALL' : 'MY_COMMENTED'
+                    )
+                  }
+                >
+                  <span className="board-activity-btn-left">
+                    <MessageCircle size={15} />
+                    <span>댓글 단 글</span>
+                  </span>
+                  <b className="board-activity-badge">{myCommentedCount}</b>
+                </button>
+              </div>
+            </div>
+
+            <div className="board-side-divider" />
+
+            {/* [담당 매니저] */}
+            <div className="board-side-section board-managers-section">
+              <div className="board-side-head">
+                <h3>담당 매니저</h3>
+                <span>{displayManagers.length}명</span>
+              </div>
+              <div className="board-manager-list">
+                {displayManagers.map((mgr) => (
+                  <div key={mgr.id} className="board-manager-row">
+                    <div className="board-manager-info">
+                      <BoardCircleAvatar name={mgr.name} size="small" />
+                      <div className="board-manager-text">
+                        <b>{mgr.name}</b>
+                        <small>{mgr.role}</small>
+                      </div>
+                    </div>
+                    <span
+                      className={
+                        'board-presence-dot ' + (mgr.online ? 'is-online' : 'is-offline')
+                      }
+                      title={mgr.online ? '로그인 중' : '로그아웃'}
+                      aria-label={mgr.online ? '로그인 상태' : '로그아웃 상태'}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* 중앙 메인 게시판 피드 */}
+        <div className="board-feed-container">
+          {/* 상단 글 작성 컴포저 */}
+          <section className="panel board-composer-card">
+            <form onSubmit={handleCreatePost}>
+              <div className="board-composer-top">
+                <BoardCircleAvatar name={currentUserName} />
+
+                <div className="board-composer-main">
+                  <div className="board-composer-author">
+                    <b>{currentUserName}</b>
+                    {currentUserRole && <span className="pill">{currentUserRole}</span>}
+                  </div>
+
+                  <textarea
+                    className="board-composer-textarea"
+                    rows={3}
+                    placeholder="매니저들과 공유하고 싶은 이야기나 건의사항을 자유롭게 남겨보세요..."
+                    value={newContent}
+                    onChange={(e) => setNewContent(e.target.value)}
+                  />
+
+                  {newImages.length > 0 && (
+                    <div className="board-preview-grid">
+                      {newImages.map((src, idx) => (
+                        <div key={idx} className="board-preview-item">
+                          <img src={src} alt={`첨부 미리보기 ${idx + 1}`} />
+                          <button
+                            type="button"
+                            className="board-preview-remove"
+                            onClick={() =>
+                              setNewImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            title="이미지 제거"
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="board-composer-footer">
+                    <div className="board-composer-tools">
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        hidden
+                        onChange={handleSelectNewImages}
+                      />
+                      <button
+                        type="button"
+                        className="board-tool-btn"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        <ImageIcon size={16} />
+                        <span>이미지 첨부 ({newImages.length}/4)</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="primary"
+                      disabled={posting || (!newContent.trim() && newImages.length === 0)}
+                    >
+                      <Send size={15} />
+                      <span>{posting ? '게시 중...' : '게시하기'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </section>
+
+          {/* 피드 목록 */}
+          {loading ? (
+            <div className="panel">
+              <Empty text="공용 게시판 피드를 불러오는 중입니다..." />
+            </div>
+          ) : filteredPosts.length === 0 ? (
+            <div className="panel">
+              <Empty
+                text={
+                  activityFilter === 'MY_POSTS'
+                    ? '내가 작성한 게시글이 없습니다.'
+                    : activityFilter === 'MY_COMMENTED'
+                    ? '내가 댓글이나 답글을 남긴 게시글이 없습니다.'
+                    : '등록된 게시글이 없습니다. 첫 번째 이야기를 작성해 보세요!'
+                }
+              />
+            </div>
+          ) : (
+            <div className="board-posts-stream">
+              {filteredPosts.map((post) => {
+                const isMine = isOwnedByMe(post);
+                const isEditingThisPost = editingPostId === post.id;
+                const totalCommentsCount = (post.comments || []).reduce(
+                  (acc, c) => acc + 1 + (c.replies?.length || 0),
+                  0
+                );
+                const pendingCommentImages = commentImagesMap[post.id] || [];
+
+                return (
+                  <article
+                    key={post.id}
+                    id={`board-post-${post.id}`}
+                    className="panel board-post-card"
+                  >
+                    {/* 글 상단: 동그란 프로필 + 이름 + 역할 + 시간 */}
+                    <div className="board-post-header">
+                      <div className="board-post-author-wrap">
+                        <BoardCircleAvatar name={post.author_name} />
+                        <div className="board-author-meta">
+                          <div className="board-author-name-row">
+                            <b className="board-author-name">{post.author_name}</b>
+                            {post.author_role && (
+                              <span className="pill">{post.author_role}</span>
+                            )}
+                          </div>
+                          <span className="board-post-time">
+                            {formatBoardTimestamp(post.created_at)}
+                            {post.updated_at ? ' · 수정됨' : ''}
+                          </span>
+                        </div>
+                      </div>
+
+                      {isMine && !isEditingThisPost && (
+                        <div className="board-post-owner-actions">
+                          <button
+                            type="button"
+                            className="guide-sub-btn"
+                            onClick={() => startEditPost(post)}
+                            title="게시글 수정"
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="guide-sub-btn danger-icon"
+                            onClick={() => handleDeletePost(post)}
+                            title="게시글 삭제"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 글 본문 및 첨부 이미지 */}
+                    {isEditingThisPost ? (
+                      <div className="board-post-edit-box">
+                        <textarea
+                          className="board-composer-textarea"
+                          rows={4}
+                          value={editingPostContent}
+                          onChange={(e) => setEditingPostContent(e.target.value)}
+                        />
+
+                        {editingPostImages.length > 0 && (
+                          <div className="board-preview-grid">
+                            {editingPostImages.map((src, idx) => (
+                              <div key={idx} className="board-preview-item">
+                                <img src={src} alt={`수정 이미지 ${idx + 1}`} />
+                                <button
+                                  type="button"
+                                  className="board-preview-remove"
+                                  onClick={() =>
+                                    setEditingPostImages((prev) =>
+                                      prev.filter((_, i) => i !== idx)
+                                    )
+                                  }
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="board-composer-footer">
+                          <div>
+                            <input
+                              ref={editFileInputRef}
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              hidden
+                              onChange={handleSelectEditImages}
+                            />
+                            <button
+                              type="button"
+                              className="board-tool-btn"
+                              onClick={() => editFileInputRef.current?.click()}
+                            >
+                              <ImageIcon size={15} />
+                              <span>이미지 추가 ({editingPostImages.length}/4)</span>
+                            </button>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => setEditingPostId(null)}
+                            >
+                              취소
+                            </button>
+                            <button
+                              type="button"
+                              className="primary"
+                              onClick={() => handleSaveEditPost(post.id)}
+                            >
+                              저장
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="board-post-body">
+                        {post.content && (
+                          <p className="board-post-text">{post.content}</p>
+                        )}
+
+                        {Array.isArray(post.images) && post.images.length > 0 && (
+                          <div
+                            className={
+                              'board-media-grid ' +
+                              (post.images.length === 1
+                                ? 'cols-1'
+                                : post.images.length === 2
+                                ? 'cols-2'
+                                : 'cols-multi')
+                            }
+                          >
+                            {post.images.map((imgSrc, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                className="board-media-item"
+                                onClick={() => setLightboxSrc(imgSrc)}
+                              >
+                                <img src={imgSrc} alt={`게시글 첨부 이미지 ${idx + 1}`} />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 글 하단 무한 공감 표시 바 + 거품 떠오름 효과 */}
+                    <div className="board-reaction-bar">
+                      <div className="board-reaction-chips">
+                        {BOARD_REACTIONS.map(({ key, emoji, label }) => {
+                          const reactors = post.reactions?.[key] || [];
+                          const myCount = reactors.filter((u) => u === actorKey).length;
+                          const btnBubbles = reactionBubbles.filter(
+                            (b) => b.postId === post.id && b.reactionKey === key
+                          );
+
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              className={'board-reaction-btn ' + (myCount > 0 ? 'active' : '')}
+                              onClick={() => handleAddInfiniteReaction(post, key, emoji)}
+                              title={`${label} 공감 보내기 (무한 가능)`}
+                            >
+                              <span className="board-reaction-emoji">{emoji}</span>
+                              <span className="board-reaction-label">{label}</span>
+                              {reactors.length > 0 && (
+                                <b className="board-reaction-count">{reactors.length}</b>
+                              )}
+
+                              {btnBubbles.length > 0 && (
+                                <span className="board-bubble-layer" aria-hidden="true">
+                                  {btnBubbles.map((b) => (
+                                    <span
+                                      key={b.id}
+                                      className="board-reaction-bubble"
+                                      style={{
+                                        '--drift-x': `${b.driftX}px`,
+                                        '--bubble-scale': b.scale,
+                                        animationDelay: `${b.delayMs}ms`
+                                      }}
+                                    >
+                                      {b.emoji}
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <span className="board-comment-summary">
+                        <MessageCircle size={15} />
+                        <span>댓글 {totalCommentsCount}</span>
+                      </span>
+                    </div>
+
+                    {/* 댓글 & 답글 영역 (댓글/답글 이미지 첨부 포함) */}
+                    <div className="board-comments-section">
+                      {(post.comments || []).length > 0 && (
+                        <div className="board-comments-list">
+                          {(post.comments || []).map((cmt) => {
+                            const isCommentMine = isOwnedByMe(cmt);
+                            const isEditingThisComment = editingCommentId === cmt.id;
+                            const isReplyBoxOpen = Boolean(replyOpenMap[cmt.id]);
+                            const pendingReplyImages = replyImagesMap[cmt.id] || [];
+
+                            return (
+                              <div key={cmt.id} className="board-comment-thread">
+                                <div className="board-comment-row">
+                                  <BoardCircleAvatar name={cmt.author_name} size="small" />
+
+                                  <div className="board-comment-bubble">
+                                    <div className="board-comment-head">
+                                      <div className="board-comment-author">
+                                        <b>{cmt.author_name}</b>
+                                        {cmt.author_role && (
+                                          <span className="board-mini-role">{cmt.author_role}</span>
+                                        )}
+                                        <span className="board-comment-time">
+                                          {formatBoardTimestamp(cmt.created_at)}
+                                          {cmt.updated_at ? ' · 수정됨' : ''}
+                                        </span>
+                                      </div>
+
+                                      <div className="board-comment-actions">
+                                        <button
+                                          type="button"
+                                          className="board-text-action"
+                                          onClick={() =>
+                                            setReplyOpenMap((prev) => ({
+                                              ...prev,
+                                              [cmt.id]: !prev[cmt.id]
+                                            }))
+                                          }
+                                        >
+                                          답글
+                                        </button>
+
+                                        {isCommentMine && !isEditingThisComment && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              className="board-text-action"
+                                              onClick={() => {
+                                                setEditingCommentId(cmt.id);
+                                                setEditingCommentText(cmt.content || '');
+                                                setEditingCommentImages(cmt.images || []);
+                                              }}
+                                            >
+                                              수정
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="board-text-action danger"
+                                              onClick={() => handleDeleteComment(post, cmt.id)}
+                                            >
+                                              삭제
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    {isEditingThisComment ? (
+                                      <div className="board-inline-edit-box">
+                                        <div className="board-inline-edit-row">
+                                          <input
+                                            type="text"
+                                            value={editingCommentText}
+                                            onChange={(e) => setEditingCommentText(e.target.value)}
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleSaveEditComment(post, cmt.id);
+                                              }
+                                            }}
+                                          />
+                                          <label className="board-attach-icon-btn" title="이미지 추가">
+                                            <ImageIcon size={15} />
+                                            <input
+                                              type="file"
+                                              accept="image/*"
+                                              multiple
+                                              hidden
+                                              onChange={(e) => {
+                                                compressImageFiles(e.target.files, (encoded) => {
+                                                  setEditingCommentImages((prev) =>
+                                                    [...prev, ...encoded].slice(0, 3)
+                                                  );
+                                                });
+                                                e.target.value = '';
+                                              }}
+                                            />
+                                          </label>
+                                          <button
+                                            type="button"
+                                            className="primary"
+                                            onClick={() => handleSaveEditComment(post, cmt.id)}
+                                          >
+                                            저장
+                                          </button>
+                                          <button
+                                            type="button"
+                                            className="secondary"
+                                            onClick={() => setEditingCommentId(null)}
+                                          >
+                                            취소
+                                          </button>
+                                        </div>
+                                        {editingCommentImages.length > 0 && (
+                                          <div className="board-comment-preview-row">
+                                            {editingCommentImages.map((src, idx) => (
+                                              <div key={idx} className="board-comment-thumb">
+                                                <img src={src} alt="수정 첨부" />
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setEditingCommentImages((prev) =>
+                                                      prev.filter((_, i) => i !== idx)
+                                                    )
+                                                  }
+                                                >
+                                                  <X size={11} />
+                                                </button>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <>
+                                        {cmt.content && (
+                                          <p className="board-comment-text">{cmt.content}</p>
+                                        )}
+                                        {Array.isArray(cmt.images) && cmt.images.length > 0 && (
+                                          <div className="board-comment-media-row">
+                                            {cmt.images.map((imgSrc, idx) => (
+                                              <button
+                                                key={idx}
+                                                type="button"
+                                                className="board-comment-media-btn"
+                                                onClick={() => setLightboxSrc(imgSrc)}
+                                              >
+                                                <img
+                                                  src={imgSrc}
+                                                  alt={`댓글 첨부 이미지 ${idx + 1}`}
+                                                />
+                                              </button>
+                                            ))}
+                                          </div>
+                                        )}
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {/* 답글 목록 */}
+                                {Array.isArray(cmt.replies) && cmt.replies.length > 0 && (
+                                  <div className="board-replies-list">
+                                    {cmt.replies.map((rp) => {
+                                      const isReplyMine = isOwnedByMe(rp);
+                                      const isEditingThisReply = editingReplyId === rp.id;
+
+                                      return (
+                                        <div key={rp.id} className="board-reply-row">
+                                          <CornerDownRight
+                                            size={15}
+                                            className="board-reply-branch-icon"
+                                          />
+                                          <BoardCircleAvatar name={rp.author_name} size="tiny" />
+
+                                          <div className="board-comment-bubble is-reply">
+                                            <div className="board-comment-head">
+                                              <div className="board-comment-author">
+                                                <b>{rp.author_name}</b>
+                                                {rp.author_role && (
+                                                  <span className="board-mini-role">
+                                                    {rp.author_role}
+                                                  </span>
+                                                )}
+                                                <span className="board-comment-time">
+                                                  {formatBoardTimestamp(rp.created_at)}
+                                                  {rp.updated_at ? ' · 수정됨' : ''}
+                                                </span>
+                                              </div>
+
+                                              {isReplyMine && !isEditingThisReply && (
+                                                <div className="board-comment-actions">
+                                                  <button
+                                                    type="button"
+                                                    className="board-text-action"
+                                                    onClick={() => {
+                                                      setEditingReplyId(rp.id);
+                                                      setEditingReplyText(rp.content || '');
+                                                      setEditingReplyImages(rp.images || []);
+                                                    }}
+                                                  >
+                                                    수정
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    className="board-text-action danger"
+                                                    onClick={() =>
+                                                      handleDeleteReply(post, cmt.id, rp.id)
+                                                    }
+                                                  >
+                                                    삭제
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
+
+                                            {isEditingThisReply ? (
+                                              <div className="board-inline-edit-box">
+                                                <div className="board-inline-edit-row">
+                                                  <input
+                                                    type="text"
+                                                    value={editingReplyText}
+                                                    onChange={(e) =>
+                                                      setEditingReplyText(e.target.value)
+                                                    }
+                                                    onKeyDown={(e) => {
+                                                      if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        handleSaveEditReply(post, cmt.id, rp.id);
+                                                      }
+                                                    }}
+                                                  />
+                                                  <label
+                                                    className="board-attach-icon-btn"
+                                                    title="이미지 추가"
+                                                  >
+                                                    <ImageIcon size={15} />
+                                                    <input
+                                                      type="file"
+                                                      accept="image/*"
+                                                      multiple
+                                                      hidden
+                                                      onChange={(e) => {
+                                                        compressImageFiles(
+                                                          e.target.files,
+                                                          (encoded) => {
+                                                            setEditingReplyImages((prev) =>
+                                                              [...prev, ...encoded].slice(0, 3)
+                                                            );
+                                                          }
+                                                        );
+                                                        e.target.value = '';
+                                                      }}
+                                                    />
+                                                  </label>
+                                                  <button
+                                                    type="button"
+                                                    className="primary"
+                                                    onClick={() =>
+                                                      handleSaveEditReply(post, cmt.id, rp.id)
+                                                    }
+                                                  >
+                                                    저장
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    className="secondary"
+                                                    onClick={() => setEditingReplyId(null)}
+                                                  >
+                                                    취소
+                                                  </button>
+                                                </div>
+                                                {editingReplyImages.length > 0 && (
+                                                  <div className="board-comment-preview-row">
+                                                    {editingReplyImages.map((src, idx) => (
+                                                      <div key={idx} className="board-comment-thumb">
+                                                        <img src={src} alt="수정 첨부" />
+                                                        <button
+                                                          type="button"
+                                                          onClick={() =>
+                                                            setEditingReplyImages((prev) =>
+                                                              prev.filter((_, i) => i !== idx)
+                                                            )
+                                                          }
+                                                        >
+                                                          <X size={11} />
+                                                        </button>
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <>
+                                                {rp.content && (
+                                                  <p className="board-comment-text">{rp.content}</p>
+                                                )}
+                                                {Array.isArray(rp.images) &&
+                                                  rp.images.length > 0 && (
+                                                    <div className="board-comment-media-row">
+                                                      {rp.images.map((imgSrc, idx) => (
+                                                        <button
+                                                          key={idx}
+                                                          type="button"
+                                                          className="board-comment-media-btn"
+                                                          onClick={() => setLightboxSrc(imgSrc)}
+                                                        >
+                                                          <img
+                                                            src={imgSrc}
+                                                            alt={`답글 첨부 이미지 ${idx + 1}`}
+                                                          />
+                                                        </button>
+                                                      ))}
+                                                    </div>
+                                                  )}
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {/* 답글 입력창 (이미지 첨부 가능) */}
+                                {isReplyBoxOpen && (
+                                  <div className="board-reply-form-wrap">
+                                    <form
+                                      className="board-reply-form"
+                                      onSubmit={(e) => handleAddReply(post, cmt.id, e)}
+                                    >
+                                      <CornerDownRight
+                                        size={15}
+                                        className="board-reply-branch-icon"
+                                      />
+                                      <input
+                                        type="text"
+                                        placeholder={`${cmt.author_name}님에게 답글 남기기...`}
+                                        value={replyInputs[cmt.id] || ''}
+                                        onChange={(e) =>
+                                          setReplyInputs((prev) => ({
+                                            ...prev,
+                                            [cmt.id]: e.target.value
+                                          }))
+                                        }
+                                      />
+                                      <label
+                                        className="board-attach-icon-btn"
+                                        title="답글에 이미지 첨부"
+                                      >
+                                        <ImageIcon size={16} />
+                                        <input
+                                          type="file"
+                                          accept="image/*"
+                                          multiple
+                                          hidden
+                                          onChange={(e) => handleSelectReplyImages(cmt.id, e)}
+                                        />
+                                      </label>
+                                      <button
+                                        type="submit"
+                                        className="secondary"
+                                        disabled={
+                                          !String(replyInputs[cmt.id] || '').trim() &&
+                                          pendingReplyImages.length === 0
+                                        }
+                                      >
+                                        답글 등록
+                                      </button>
+                                    </form>
+
+                                    {pendingReplyImages.length > 0 && (
+                                      <div className="board-comment-preview-row is-reply-indent">
+                                        {pendingReplyImages.map((src, idx) => (
+                                          <div key={idx} className="board-comment-thumb">
+                                            <img src={src} alt={`답글 첨부 미리보기 ${idx + 1}`} />
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setReplyImagesMap((prev) => ({
+                                                  ...prev,
+                                                  [cmt.id]: (prev[cmt.id] || []).filter(
+                                                    (_, i) => i !== idx
+                                                  )
+                                                }))
+                                              }
+                                            >
+                                              <X size={11} />
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* 새 댓글 입력창 (이미지 첨부 가능) */}
+                      <div className="board-new-comment-wrap">
+                        <form
+                          className="board-new-comment-form"
+                          onSubmit={(e) => handleAddComment(post, e)}
+                        >
+                          <BoardCircleAvatar name={currentUserName} size="small" />
+                          <input
+                            type="text"
+                            placeholder="댓글을 입력하세요..."
+                            value={commentInputs[post.id] || ''}
+                            onChange={(e) =>
+                              setCommentInputs((prev) => ({
+                                ...prev,
+                                [post.id]: e.target.value
+                              }))
+                            }
+                          />
+                          <label className="board-attach-icon-btn" title="댓글에 이미지 첨부">
+                            <ImageIcon size={16} />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              hidden
+                              onChange={(e) => handleSelectCommentImages(post.id, e)}
+                            />
+                          </label>
+                          <button
+                            type="submit"
+                            className="primary"
+                            disabled={
+                              !String(commentInputs[post.id] || '').trim() &&
+                              pendingCommentImages.length === 0
+                            }
+                          >
+                            등록
+                          </button>
+                        </form>
+
+                        {pendingCommentImages.length > 0 && (
+                          <div className="board-comment-preview-row">
+                            {pendingCommentImages.map((src, idx) => (
+                              <div key={idx} className="board-comment-thumb">
+                                <img src={src} alt={`댓글 첨부 미리보기 ${idx + 1}`} />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCommentImagesMap((prev) => ({
+                                      ...prev,
+                                      [post.id]: (prev[post.id] || []).filter(
+                                        (_, i) => i !== idx
+                                      )
+                                    }))
+                                  }
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 오른쪽 사이드 컬럼: [최근 공유된 사진] + [인기 게시글] */}
+        <aside className="board-side-col board-right-rail">
+          {/* [최근 공유된 사진] */}
+          <section className="panel board-side-card">
+            <div className="board-side-head">
+              <h3>최근 공유된 사진</h3>
+              <span>최근 {recentSharedPhotos.length}장</span>
+            </div>
+
+            {recentSharedPhotos.length > 0 ? (
+              <div className="board-recent-photos-grid">
+                {recentSharedPhotos.map((photo) => (
+                  <button
+                    key={photo.key}
+                    type="button"
+                    className="board-recent-photo-tile"
+                    onClick={() => navigateToPost(photo.postId)}
+                    title={`${photo.author}님의 게시글로 이동`}
+                  >
+                    <img src={photo.src} alt={`${photo.author} 공유 사진`} />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="board-side-empty">아직 공유된 사진이 없습니다.</p>
+            )}
+          </section>
+
+          {/* [인기 게시글] */}
+          <section className="panel board-side-card">
+            <div className="board-side-head">
+              <h3>인기 게시글</h3>
+              <span>TOP {popularPosts.length}</span>
+            </div>
+
+            {popularPosts.length > 0 ? (
+              <div className="board-popular-list">
+                {popularPosts.map(({ post, totalReactions, totalComments }, idx) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    className="board-popular-item"
+                    onClick={() => navigateToPost(post.id)}
+                  >
+                    <span className="board-popular-rank">{idx + 1}</span>
+                    <div className="board-popular-body">
+                      <p className="board-popular-title">
+                        {post.content?.trim()
+                          ? post.content.trim()
+                          : post.images?.length
+                          ? '📷 사진이 첨부된 게시글'
+                          : '게시글'}
+                      </p>
+                      <div className="board-popular-meta">
+                        <span>{post.author_name}</span>
+                        <span>
+                          ❤️ {totalReactions} · 💬 {totalComments}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="board-side-empty">등록된 게시글이 없습니다.</p>
+            )}
+          </section>
+        </aside>
+      </div>
+
+      {/* 첨부 이미지 확대 모달 */}
+      {lightboxSrc && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setLightboxSrc(null)}
+        >
+          <div className="board-lightbox-box" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="board-lightbox-close"
+              onClick={() => setLightboxSrc(null)}
+            >
+              <X size={20} />
+            </button>
+            <img src={lightboxSrc} alt="첨부 이미지 원본 보기" />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+
+function ManagerManagementSection({
+  pageTitle = '담당자 관리',
+  managers = [],
+  participants = [],
+  currentUserName = '담당자',
+  currentUserEmail = '',
+  currentUserId = null,
+  batchSortOpen = false,
+  onToggleBatchSort,
+  batchRules = [{ key: 'name', direction: 'asc' }],
+  batchSortActive = false,
+  onApplyBatchRules,
+  onResetBatchRules,
+  onOpenNew,
+  onOpenEdit,
+  onDeleteRow,
+  selectedIds = [],
+  onToggleSelectId,
+  onToggleSelectAllRows,
+  onBulkDeleteRows
+}) {
+  const [nameFilter, setNameFilter] = useState('ALL');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortCol, setSortCol] = useState({ key: 'name', direction: 'asc' });
+
+  const [selectedManagerId, setSelectedManagerId] = useState(() => managers[0]?.id || null);
+  const [assignedListOpen, setAssignedListOpen] = useState(true);
+
+  useEffect(() => {
+    if (!managers.length) {
+      setSelectedManagerId(null);
+      return;
+    }
+    if (!selectedManagerId || !managers.some((m) => m.id === selectedManagerId)) {
+      setSelectedManagerId(managers[0]?.id || null);
+    }
+  }, [managers, selectedManagerId]);
+
+  const isManagerLoggedIn = (mgr) => {
+    if (!mgr) return false;
+    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true) return true;
+    if (String(mgr.status || '').trim() === '로그인') return true;
+    if (mgr.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) return true;
+    if (
+      mgr.email &&
+      currentUserEmail &&
+      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    const cleanMgrName = stripRolePrefix(mgr.name).trim();
+    const cleanUserName = stripRolePrefix(currentUserName).trim();
+    if (cleanMgrName && cleanUserName && cleanMgrName === cleanUserName) return true;
+    return false;
+  };
+
+  const getAssignedParticipants = (mgr) => {
+    const cleanMgrName = stripRolePrefix(mgr?.name).trim();
+    if (!cleanMgrName) return [];
+    return (participants || []).filter((p) => {
+      const pMeta = parseParticipantMeta(p);
+      const pMgr = stripRolePrefix(p?.manager || pMeta?.manager || p?.assigned_manager || '').trim();
+      return Boolean(pMgr && pMgr === cleanMgrName);
+    });
+  };
+
+  // 상단 3칸 통계 계산
+  const topStats = useMemo(() => {
+    const list = managers || [];
+    const totalManagersCount = list.length;
+
+    const loggedInCount = list.filter((m) => isManagerLoggedIn(m)).length;
+
+    const totalAssignedAcrossManagers = list.reduce(
+      (acc, m) => acc + getAssignedParticipants(m).length,
+      0
+    );
+    const avgAssignedCount =
+      totalManagersCount > 0 ? Math.floor(totalAssignedAcrossManagers / totalManagersCount) : 0;
+
+    return {
+      totalManagersCount,
+      loggedInCount,
+      avgAssignedCount
+    };
+  }, [managers, participants, currentUserId, currentUserEmail, currentUserName]);
+
+  const nameOptions = useMemo(() => {
+    const set = new Set();
+    (managers || []).forEach((m) => {
+      const n = stripRolePrefix(m.name).trim();
+      if (n) set.add(n);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ko'));
+  }, [managers]);
+
+  const roleOptions = useMemo(() => {
+    const set = new Set(MANAGER_ROLES);
+    (managers || []).forEach((m) => {
+      if (m.role) set.add(String(m.role).trim());
+    });
+    return Array.from(set);
+  }, [managers]);
+
+  const filteredManagers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = (managers || []).filter((m) => {
+      const cleanName = stripRolePrefix(m.name).trim();
+      const roleVal = String(m.role || '매니저').trim();
+      const loggedIn = isManagerLoggedIn(m);
+      const statusLabel = loggedIn ? '로그인' : '로그아웃';
+
+      if (nameFilter !== 'ALL' && cleanName !== nameFilter) return false;
+      if (roleFilter !== 'ALL' && roleVal.replace(/\s+/g, '') !== roleFilter.replace(/\s+/g, '')) {
+        return false;
+      }
+      if (statusFilter !== 'ALL' && statusLabel !== statusFilter) return false;
+
+      if (q) {
+        const assignedCount = getAssignedParticipants(m).length;
+        const hay = [cleanName, roleVal, statusLabel, `${assignedCount}명`, m.memo || '']
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (batchSortActive && Array.isArray(batchRules) && batchRules.length > 0) {
+      return [...list].sort((a, b) => {
+        for (const rule of batchRules) {
+          const colKey = rule?.key;
+          const mode = rule?.direction;
+          if (!colKey || !mode || mode === 'none') continue;
+          let diff = 0;
+          if (colKey === 'name') {
+            diff = stripRolePrefix(a.name).localeCompare(stripRolePrefix(b.name), 'ko', {
+              sensitivity: 'base'
+            });
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'role') {
+            diff = String(a.role || '').localeCompare(String(b.role || ''), 'ko', {
+              sensitivity: 'base'
+            });
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'assigned_count') {
+            diff = getAssignedParticipants(a).length - getAssignedParticipants(b).length;
+            if (mode === 'desc') diff = -diff;
+          } else if (colKey === 'status') {
+            const sA = isManagerLoggedIn(a) ? 1 : 0;
+            const sB = isManagerLoggedIn(b) ? 1 : 0;
+            diff = sA - sB;
+            if (mode === 'desc') diff = -diff;
+          }
+          if (diff !== 0) return diff;
+        }
+        return 0;
+      });
+    }
+
+    const factor = sortCol.direction === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortCol.key === 'assigned_count') {
+        return (getAssignedParticipants(a).length - getAssignedParticipants(b).length) * factor;
+      }
+      if (sortCol.key === 'status') {
+        const sA = isManagerLoggedIn(a) ? 1 : 0;
+        const sB = isManagerLoggedIn(b) ? 1 : 0;
+        return (sA - sB) * factor;
+      }
+      if (sortCol.key === 'role') {
+        return String(a.role || '').localeCompare(String(b.role || ''), 'ko') * factor;
+      }
+      return stripRolePrefix(a.name).localeCompare(stripRolePrefix(b.name), 'ko') * factor;
+    });
+  }, [
+    managers,
+    participants,
+    nameFilter,
+    roleFilter,
+    statusFilter,
+    searchQuery,
+    sortCol,
+    batchSortActive,
+    batchRules,
+    currentUserId,
+    currentUserEmail,
+    currentUserName
+  ]);
+
+  const selectedManager = useMemo(() => {
+    if (!selectedManagerId) return filteredManagers[0] || managers[0] || null;
+    return (
+      managers.find((m) => m.id === selectedManagerId) ||
+      filteredManagers[0] ||
+      managers[0] ||
+      null
+    );
+  }, [managers, filteredManagers, selectedManagerId]);
+
+  const selectedManagerParticipants = useMemo(() => {
+    if (!selectedManager) return [];
+    return getAssignedParticipants(selectedManager);
+  }, [selectedManager, participants]);
+
+  const handleHeaderSort = (key) => {
+    setSortCol((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: 'asc' }
+    );
+  };
+
+  const resetAllFilters = () => {
+    setNameFilter('ALL');
+    setRoleFilter('ALL');
+    setStatusFilter('ALL');
+    setSearchQuery('');
+  };
+
+  const hasFilter =
+    nameFilter !== 'ALL' ||
+    roleFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    Boolean(searchQuery.trim());
+
+  const allVisibleSelected =
+    filteredManagers.length > 0 && filteredManagers.every((m) => selectedIds.includes(m.id));
+
+  const renderProfileSilhouette = (ariaLabel = '기본 프로필') => (
+    <span className="linkage-profile-circle" aria-label={ariaLabel}>
+      <svg
+        viewBox="0 0 36 36"
+        width="100%"
+        height="100%"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <rect width="36" height="36" fill="#CBD5E1" />
+        <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+        <path
+          d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+          fill="#FFFFFF"
+        />
+      </svg>
+    </span>
+  );
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">DATA MANAGEMENT</p>
+          <h1>{pageTitle}</h1>
+          <p className="muted">
+            담당자별 역할·담당 인원·로그인 상태를 확인하고 오른쪽 상세보기에서 담당 내역을 관리합니다.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className={batchSortOpen ? 'primary' : 'secondary'}
+            onClick={() => onToggleBatchSort?.()}
+          >
+            <ArrowUpDown size={16} /> 열 일괄 정렬
+          </button>
+
+          <button type="button" className="primary" onClick={onOpenNew}>
+            <Plus size={17} /> 담당자 등록
+          </button>
+
+          {selectedIds.length > 0 && (
+            <button type="button" className="danger" onClick={() => onBulkDeleteRows?.()}>
+              <Trash2 size={16} /> 선택 {selectedIds.length}건 삭제
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="crm-filter-bar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="담당자 이름, 역할, 상태 검색..."
+          />
+        </div>
+
+        <select
+          className="crm-filter-select"
+          aria-label="이름 필터"
+          value={nameFilter}
+          onChange={(e) => setNameFilter(e.target.value)}
+        >
+          <option value="ALL">이름 전체</option>
+          {nameOptions.map((nm) => (
+            <option key={nm} value={nm}>
+              {nm}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="역할 필터"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+        >
+          <option value="ALL">역할 전체</option>
+          {roleOptions.map((rl) => (
+            <option key={rl} value={rl}>
+              {rl}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="상태 필터"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          <option value="ALL">상태 전체</option>
+          <option value="로그인">로그인</option>
+          <option value="로그아웃">로그아웃</option>
+        </select>
+
+        {hasFilter && (
+          <button type="button" className="text-button" onClick={resetAllFilters}>
+            필터 초기화
+          </button>
+        )}
+
+        <span className="count" style={{ marginLeft: 'auto', fontSize: '14.5px' }}>
+          총 <b>{filteredManagers.length}</b>명
+        </span>
+      </div>
+
+      {batchSortOpen && (
+        <PriorityBatchSortBar
+          columns={[
+            { key: 'name', label: '이름', type: 'default' },
+            { key: 'role', label: '역할', type: 'default' },
+            { key: 'assigned_count', label: '담당 인원', type: 'default' },
+            { key: 'status', label: '상태', type: 'default' }
+          ]}
+          rules={batchRules}
+          active={batchSortActive}
+          onChange={(next) => onApplyBatchRules?.(next)}
+          onReset={() => onResetBatchRules?.()}
+        />
+      )}
+
+      <div className="pm-split-workspace has-inspector mgr-split-workspace">
+        <div className="mgr-left-column">
+          {/* 데이터베이스 위 큰 세 칸 */}
+          <div className="mgr-summary-cards-row">
+            <div className="mgr-summary-card is-blue" role="region" aria-label="전체 담당자">
+              <div className="mgr-summary-icon is-blue" aria-hidden="true">
+                <Users size={22} />
+              </div>
+              <div className="mgr-summary-content">
+                <div className="mgr-summary-label">전체 담당자</div>
+                <div className="mgr-summary-metric">
+                  <span className="mgr-summary-num">{topStats.totalManagersCount}</span>
+                  <span className="mgr-summary-unit">명</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mgr-summary-card is-green" role="region" aria-label="현재 로그인">
+              <div className="mgr-summary-icon is-green" aria-hidden="true">
+                <CheckCircle2 size={22} />
+              </div>
+              <div className="mgr-summary-content">
+                <div className="mgr-summary-label">현재 로그인</div>
+                <div className="mgr-summary-metric">
+                  <span className="mgr-summary-num">{topStats.loggedInCount}</span>
+                  <span className="mgr-summary-unit">명</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mgr-summary-card is-purple" role="region" aria-label="담당자별 평균 관리 인원">
+              <div className="mgr-summary-icon is-purple" aria-hidden="true">
+                <ChartNoAxesCombined size={22} />
+              </div>
+              <div className="mgr-summary-content">
+                <div className="mgr-summary-label">담당자별 평균 관리 인원</div>
+                <div className="mgr-summary-metric">
+                  <span className="mgr-summary-num">{topStats.avgAssignedCount}</span>
+                  <span className="mgr-summary-unit">명</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 왼쪽 데이터베이스 (세로 폭 축소하여 남는 공간 없도록 구성) */}
+          <div className="table-wrap grid-lined-wrap pm-table-box mgr-compact-table-box">
+            <div className="pm-table-scroll-area mgr-compact-scroll-area">
+              <table className="grid-lined-table mgr-compact-table" style={{ textAlign: 'center', width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: '40px', textAlign: 'center', verticalAlign: 'middle' }}>
+                      <input
+                        type="checkbox"
+                        aria-label="전체 담당자 선택"
+                        checked={allVisibleSelected}
+                        onChange={() => onToggleSelectAllRows?.(filteredManagers)}
+                      />
+                    </th>
+                    <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <SortableHeader
+                          label="이름"
+                          active={sortCol.key === 'name'}
+                          direction={sortCol.direction}
+                          onClick={() => handleHeaderSort('name')}
+                        />
+                      </div>
+                    </th>
+                    <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <SortableHeader
+                          label="역할"
+                          active={sortCol.key === 'role'}
+                          direction={sortCol.direction}
+                          onClick={() => handleHeaderSort('role')}
+                        />
+                      </div>
+                    </th>
+                    <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <SortableHeader
+                          label="담당 인원"
+                          active={sortCol.key === 'assigned_count'}
+                          direction={sortCol.direction}
+                          onClick={() => handleHeaderSort('assigned_count')}
+                        />
+                      </div>
+                    </th>
+                    <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                      <div style={{ display: 'flex', justifyContent: 'center' }}>
+                        <SortableHeader
+                          label="상태"
+                          active={sortCol.key === 'status'}
+                          direction={sortCol.direction}
+                          onClick={() => handleHeaderSort('status')}
+                        />
+                      </div>
+                    </th>
+                    <th style={{ textAlign: 'center', verticalAlign: 'middle', width: '74px' }}>보기</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredManagers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="empty">
+                        등록된 담당자가 없습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredManagers.map((m) => {
+                      const cleanName = stripRolePrefix(m.name) || '-';
+                      const roleText = String(m.role || '매니저').trim();
+                      const isSenior = roleText.replace(/\s+/g, '') === '선임매니저';
+                      const roleSt = getManagerRoleStyle(roleText);
+                      const assignedList = getAssignedParticipants(m);
+                      const loggedIn = isManagerLoggedIn(m);
+                      const isSelected = selectedManager?.id === m.id;
+                      const isChecked = selectedIds.includes(m.id);
+
+                      return (
+                        <tr
+                          key={m.id}
+                          className={`clickable-row ${isSelected ? 'active-row' : ''} ${
+                            isChecked ? 'selected-row' : ''
+                          }`}
+                          onClick={() => setSelectedManagerId(m.id)}
+                        >
+                          <td
+                            style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`${cleanName} 선택`}
+                              checked={isChecked}
+                              onChange={() => onToggleSelectId?.(m.id)}
+                            />
+                          </td>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                            <div className="linkage-name-cell mgr-name-hover-item">
+                              {renderProfileSilhouette('담당자 프로필')}
+                              <b className="linkage-name-text">{cleanName}</b>
+                            </div>
+                          </td>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                            <span
+                              className={`role-badge mgr-role-hover-item ${isSenior ? 'senior' : 'junior'}`}
+                              style={{
+                                backgroundColor: roleSt.bg,
+                                color: roleSt.text,
+                                border: `1px solid ${roleSt.border}`,
+                                fontWeight: isSenior ? 700 : 600,
+                                fontSize: '13.5px'
+                              }}
+                            >
+                              {roleText}
+                            </span>
+                          </td>
+                          <td
+                            style={{
+                              textAlign: 'center',
+                              verticalAlign: 'middle',
+                              fontVariantNumeric: 'tabular-nums'
+                            }}
+                          >
+                            <b>{assignedList.length}명</b>
+                          </td>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                            <span
+                              className={`mgr-presence-badge mgr-status-hover-item ${
+                                loggedIn ? 'is-online' : 'is-offline'
+                              }`}
+                            >
+                              <span className="mgr-presence-dot" aria-hidden="true" />
+                              <span>{loggedIn ? '로그인' : '로그아웃'}</span>
+                            </span>
+                          </td>
+                          <td
+                            style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              className={`profile-open-btn ${isSelected ? 'is-viewing' : ''}`}
+                              onClick={() => setSelectedManagerId(m.id)}
+                            >
+                              보기
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <aside className="panel pm-inspector-panel mgr-detail-panel" aria-label="담당자 상세 보기">
+          {selectedManager ? (
+            <>
+              <div className="pm-inspector-head mgr-detail-head">
+                <div className="pm-inspector-profile">
+                  <div
+                    className="pm-inspector-avatar"
+                    aria-label="담당자 프로필"
+                    style={{
+                      backgroundColor: '#e2e8f0',
+                      color: '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    <svg
+                      viewBox="0 0 36 36"
+                      width="100%"
+                      height="100%"
+                      fill="none"
+                      xmlns="http://www.w3.org/2000/svg"
+                    >
+                      <rect width="36" height="36" fill="#CBD5E1" />
+                      <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                      <path
+                        d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                        fill="#FFFFFF"
+                      />
+                    </svg>
+                  </div>
+                  <div>
+                    <div className="pm-inspector-title-row">
+                      <h2>{stripRolePrefix(selectedManager.name) || '담당자'}</h2>
+                      <span
+                        className="role-badge"
+                        style={{
+                          backgroundColor: getManagerRoleStyle(selectedManager.role).bg,
+                          color: getManagerRoleStyle(selectedManager.role).text,
+                          border: `1px solid ${getManagerRoleStyle(selectedManager.role).border}`,
+                          fontWeight: 700
+                        }}
+                      >
+                        {selectedManager.role || '매니저'}
+                      </span>
+                      <span
+                        className={`mgr-presence-badge ${
+                          isManagerLoggedIn(selectedManager) ? 'is-online' : 'is-offline'
+                        }`}
+                      >
+                        <span className="mgr-presence-dot" aria-hidden="true" />
+                        <span>{isManagerLoggedIn(selectedManager) ? '로그인' : '로그아웃'}</span>
+                      </span>
+                    </div>
+                    <p className="muted" style={{ fontSize: '12.5px', margin: '4px 0 0' }}>
+                      담당 참여자 {selectedManagerParticipants.length}명
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                    onClick={() => onOpenEdit?.(selectedManager, 'managers')}
+                  >
+                    수정
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                    onClick={() => onDeleteRow?.(selectedManager.id)}
+                  >
+                    삭제
+                  </button>
+                </div>
+              </div>
+
+              <div className="pm-inspector-body mgr-detail-body-spaced">
+                <div className="pm-info-section">
+                  <h4>
+                    <UserCheck size={15} /> 담당자 상세 정보
+                  </h4>
+                  <div className="summary-line">
+                    <span>이름</span>
+                    <b>{stripRolePrefix(selectedManager.name) || '-'}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>역할</span>
+                    <b>{selectedManager.role || '매니저'}</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>담당 인원</span>
+                    <b>{selectedManagerParticipants.length}명</b>
+                  </div>
+                  <div className="summary-line">
+                    <span>접속 상태</span>
+                    <b>{isManagerLoggedIn(selectedManager) ? '로그인' : '로그아웃'}</b>
+                  </div>
+                </div>
+
+                <div className="pm-info-section">
+                  <button
+                    type="button"
+                    className="mgr-toggle-header-btn"
+                    aria-expanded={assignedListOpen}
+                    onClick={() => setAssignedListOpen((prev) => !prev)}
+                  >
+                    <span className="mgr-toggle-title">
+                      <Users size={15} /> 담당 참여자 목록 ({selectedManagerParticipants.length}명)
+                    </span>
+                    <span className="mgr-toggle-indicator">
+                      {assignedListOpen ? '접기 ▲' : '열기 ▼'}
+                    </span>
+                  </button>
+
+                  {assignedListOpen && (
+                    <div className="mgr-toggle-content">
+                      {selectedManagerParticipants.length === 0 ? (
+                        <Empty text="현재 배정된 참여자가 없습니다." />
+                      ) : (
+                        <div className="profile-history-stack">
+                          {selectedManagerParticipants.map((pt) => {
+                            const pMeta = parseParticipantMeta(pt);
+                            return (
+                              <div key={pt.id} className="profile-history-card">
+                                <div className="profile-history-head">
+                                  <b>{pt.name}</b>
+                                  <span className="pill">
+                                    {pt.cohort || '1기'} · {pMeta.program_type || '단기'}
+                                  </span>
+                                </div>
+                                <p>상태: {normalizeParticipantStatus(pt.status)}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <Empty text="담당자를 선택하면 상세 정보가 표시됩니다." />
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function FollowupManagementSection({
+  pageTitle,
+  rows = [],
+  allFollowups = [],
+  allParticipants = [],
+  allConsultations = [],
+  cohortOptions = PARTICIPANT_COHORT_OPTIONS,
+  currentUserName = '담당자',
+  batchSortOpen = false,
+  onToggleBatchSort,
+  batchRules = [{ key: 'name', direction: 'asc' }],
+  batchSortActive = false,
+  onApplyBatchRules,
+  onResetBatchRules,
+  selectedIds = [],
+  onToggleSelectId,
+  onToggleSelectAllRows,
+  onBulkDeleteRows,
+  onOpenNew,
+  onBulkSync,
+  onUpdateFollowupRow
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cohortFilter, setCohortFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [programFilter, setProgramFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 8;
+
+  const [activeRecordId, setActiveRecordId] = useState(null);
+  const [detailDraft, setDetailDraft] = useState(null);
+  const noteTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
+    };
+  }, []);
+
+  // 수료 / 장기수료 / 조기수료(조기 수료) 참여자를 사후관리 연동 대상으로 포함
+  const isCompletedForFollowup = (participant) => {
+    const rawSt = String(participant?.status || '').trim();
+    const normSt = normalizeParticipantStatus(rawSt);
+    const compactRaw = rawSt.replace(/\s+/g, '');
+    const compactNorm = normSt.replace(/\s+/g, '');
+    return (
+      ['수료', '장기수료', '조기수료', '조기 수료'].includes(rawSt) ||
+      ['수료', '장기수료', '조기수료', '조기 수료'].includes(normSt) ||
+      ['수료', '장기수료', '조기수료'].includes(compactRaw) ||
+      ['수료', '장기수료', '조기수료'].includes(compactNorm)
+    );
+  };
+
+  const completedParticipants = useMemo(() => {
+    return (allParticipants || []).filter(isCompletedForFollowup);
+  }, [allParticipants]);
+
+  const completedParticipantNameSet = useMemo(() => {
+    const set = new Set();
+    completedParticipants.forEach((p) => {
+      const nm = String(p?.name || '').trim().toLowerCase();
+      if (nm) set.add(nm);
+    });
+    return set;
+  }, [completedParticipants]);
+
+  const resolveName = (item) => {
+    const meta = parseFollowupRecord(item);
+    if (meta.participant_name) return meta.participant_name;
+    const matched = (allParticipants || []).find((p) => String(p.id) === String(item.participant_id));
+    return matched?.name || '이름 미상';
+  };
+
+  const resolveCohort = (item, meta) => {
+    const pName = meta.participant_name || resolveName(item);
+    const matched = (allParticipants || []).find(
+      (p) => String(p.name || '').trim() === String(pName || '').trim()
+    );
+    return matched?.cohort || meta.cohort || '1기';
+  };
+
+  const resolveType = (item, meta) => {
+    const pName = meta.participant_name || resolveName(item);
+    const matched = (allParticipants || []).find(
+      (p) => String(p.name || '').trim() === String(pName || '').trim()
+    );
+    return matched?.program_type || meta.program_type || '단기';
+  };
+
+  const resolvePrograms = (item, meta) => {
+    if (meta.programs && meta.programs.length > 0) return meta.programs;
+    const pName = meta.participant_name || resolveName(item);
+    const linked = (allConsultations || []).find((c) => {
+      const lm = parseLinkageMeta(c);
+      const cName = lm.participant_name || c.participant_name || '';
+      return String(cName).trim() === String(pName).trim();
+    });
+    if (linked) {
+      return parseLinkageMeta(linked).programs;
+    }
+    return [];
+  };
+
+  // [수료] 및 [장기수료] 참여자 기준 상단 사후관리 완료율 계산 (예: 40명 -> 전체 120회)
+  const overviewStats = useMemo(() => {
+    const eligibleFollowups = (allFollowups || []).filter((item) => {
+      const pName = String(resolveName(item) || '').trim().toLowerCase();
+      if (completedParticipantNameSet.size > 0) {
+        return completedParticipantNameSet.has(pName);
+      }
+      return true;
+    });
+
+    const targetParticipantCount =
+      completedParticipants.length > 0 ? completedParticipants.length : eligibleFollowups.length;
+    const totalPossibleSessions = targetParticipantCount * 3;
+
+    let completedSessions = 0;
+    let actionNeededCount = 0;
+    let round1Count = 0;
+    let round2Count = 0;
+    let round3Count = 0;
+
+    eligibleFollowups.forEach((item) => {
+      const meta = parseFollowupRecord(item);
+      completedSessions += meta.completedCount;
+
+      if (meta.completedCount >= 1 || meta.round1_date) round1Count += 1;
+      if (meta.completedCount >= 2 || meta.round2_date) round2Count += 1;
+      if (meta.completedCount >= 3 || meta.round3_date) round3Count += 1;
+
+      if (
+        meta.completedCount < 3 &&
+        meta.next_due_date &&
+        meta.next_due_date <= today
+      ) {
+        actionNeededCount += 1;
+      }
+    });
+
+    const completionRate =
+      totalPossibleSessions > 0
+        ? Math.min(100, Math.round((completedSessions / totalPossibleSessions) * 100))
+        : 0;
+
+    const denom = Math.max(eligibleFollowups.length, 1);
+    const round1Pct =
+      eligibleFollowups.length > 0
+        ? Math.min(100, Math.round((round1Count / denom) * 100))
+        : 0;
+    const round2Pct =
+      eligibleFollowups.length > 0
+        ? Math.min(100, Math.round((round2Count / denom) * 100))
+        : 0;
+    const round3Pct =
+      eligibleFollowups.length > 0
+        ? Math.min(100, Math.round((round3Count / denom) * 100))
+        : 0;
+
+    return {
+      targetParticipantCount,
+      completionRate,
+      completedSessions,
+      totalPossibleSessions,
+      actionNeededCount,
+      round1Count,
+      round2Count,
+      round3Count,
+      round1Pct,
+      round2Pct,
+      round3Pct,
+      recordTotal: eligibleFollowups.length
+    };
+  }, [allFollowups, completedParticipants, completedParticipantNameSet]);
+
+  const eligibleRows = useMemo(() => {
+    if (!completedParticipantNameSet.size) return rows;
+    return rows.filter((item) => {
+      const pName = String(resolveName(item) || '').trim().toLowerCase();
+      return completedParticipantNameSet.has(pName);
+    });
+  }, [rows, completedParticipantNameSet]);
+
+  const filterOptions = useMemo(() => {
+    const cohorts = Array.from(
+      new Set([
+        ...(cohortOptions || PARTICIPANT_COHORT_OPTIONS),
+        ...eligibleRows.map((r) => resolveCohort(r, parseFollowupRecord(r))).filter(Boolean)
+      ])
+    );
+    const types = Array.from(
+      new Set([
+        ...PARTICIPANT_TYPE_OPTIONS,
+        ...eligibleRows.map((r) => resolveType(r, parseFollowupRecord(r))).filter(Boolean)
+      ])
+    );
+    const programs = [
+      LINKAGE_PROGRAM_NONE,
+      ...LINKAGE_SELECTABLE_PROGRAMS
+    ];
+    return { cohorts, types, programs };
+  }, [cohortOptions, eligibleRows]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return eligibleRows.filter((item) => {
+      const meta = parseFollowupRecord(item);
+      const pName = resolveName(item);
+      const cohortVal = resolveCohort(item, meta);
+      const typeVal = resolveType(item, meta);
+      const progList = resolvePrograms(item, meta);
+      const progDisplay = formatProgramsDisplay(progList);
+
+      const matchSearch =
+        !q ||
+        [
+          pName,
+          cohortVal,
+          typeVal,
+          progDisplay,
+          `${meta.completedCount}/3회 완료`,
+          `${meta.progressPercent}%`,
+          formatSlashYMD(meta.latest_date),
+          formatSlashYMD(meta.next_due_date),
+          meta.note
+        ]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q));
+
+      const matchCohort = cohortFilter === 'ALL' || cohortVal === cohortFilter;
+      const matchType = typeFilter === 'ALL' || typeVal === typeFilter;
+      const matchProgram =
+        programFilter === 'ALL' ||
+        (programFilter === LINKAGE_PROGRAM_NONE
+          ? progList.length === 0
+          : progList.includes(programFilter));
+
+      let matchStatus = true;
+      if (statusFilter === '0') matchStatus = meta.completedCount === 0;
+      else if (statusFilter === '1') matchStatus = meta.completedCount === 1;
+      else if (statusFilter === '2') matchStatus = meta.completedCount === 2;
+      else if (statusFilter === '3') matchStatus = meta.completedCount === 3;
+      else if (statusFilter === 'DUE_SOON') {
+        matchStatus =
+          meta.completedCount < 3 &&
+          Boolean(meta.next_due_date) &&
+          meta.next_due_date <= today;
+      }
+
+      return matchSearch && matchCohort && matchType && matchProgram && matchStatus;
+    });
+  }, [eligibleRows, searchQuery, cohortFilter, typeFilter, programFilter, statusFilter]);
+
+  const sortedFollowupRows = useMemo(() => {
+    if (!batchSortActive || !Array.isArray(batchRules) || batchRules.length === 0) {
+      return filteredRows;
+    }
+    return [...filteredRows].sort((a, b) => {
+      const mA = parseFollowupRecord(a);
+      const mB = parseFollowupRecord(b);
+      const nA = resolveName(a);
+      const nB = resolveName(b);
+      const cA = resolveCohort(a, mA);
+      const cB = resolveCohort(b, mB);
+      const tA = resolveType(a, mA);
+      const tB = resolveType(b, mB);
+
+      for (const rule of batchRules) {
+        const colKey = rule?.key;
+        const mode = rule?.direction;
+        if (!colKey || !mode || mode === 'none') continue;
+        let diff = 0;
+        if (colKey === 'name') {
+          diff = String(nA || '').trim().localeCompare(String(nB || '').trim(), 'ko', {
+            sensitivity: 'base'
+          });
+          if (mode === 'desc') diff = -diff;
+        } else if (colKey === 'cohort') {
+          const numA = extractCohortNumber(cA);
+          const numB = extractCohortNumber(cB);
+          diff =
+            numA !== numB
+              ? numA - numB
+              : String(cA || '').localeCompare(String(cB || ''), 'ko', { sensitivity: 'base' });
+          if (mode === 'desc') diff = -diff;
+        } else if (colKey === 'program_type') {
+          const mapObj =
+            mode === 'type_long_first' ? TYPE_ORDER_LONG_FIRST : TYPE_ORDER_SHORT_FIRST;
+          const rA = mapObj[String(tA || '').trim()] ?? 99;
+          const rB = mapObj[String(tB || '').trim()] ?? 99;
+          diff =
+            rA !== rB
+              ? rA - rB
+              : String(tA || '').localeCompare(String(tB || ''), 'ko', { sensitivity: 'base' });
+        } else if (colKey === 'latest_date') {
+          diff = String(mA.latest_date || '').localeCompare(String(mB.latest_date || ''));
+          if (mode === 'desc') diff = -diff;
+        } else if (colKey === 'next_due_date') {
+          diff = String(mA.next_due_date || '').localeCompare(String(mB.next_due_date || ''));
+          if (mode === 'desc') diff = -diff;
+        }
+        if (diff !== 0) return diff;
+      }
+      return 0;
+    });
+  }, [filteredRows, batchSortActive, batchRules]);
+
+  const hasActiveFilter =
+    Boolean(searchQuery.trim()) ||
+    cohortFilter !== 'ALL' ||
+    typeFilter !== 'ALL' ||
+    programFilter !== 'ALL' ||
+    statusFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCohortFilter('ALL');
+    setTypeFilter('ALL');
+    setProgramFilter('ALL');
+    setStatusFilter('ALL');
+    setCurrentPage(1);
+  };
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, cohortFilter, typeFilter, programFilter, statusFilter, eligibleRows.length]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedFollowupRows.length / PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+
+  const paginatedRows = useMemo(() => {
+    const startIdx = (safeCurrentPage - 1) * PAGE_SIZE;
+    return sortedFollowupRows.slice(startIdx, startIdx + PAGE_SIZE);
+  }, [sortedFollowupRows, safeCurrentPage]);
+
+  const handleOpenDetail = (row) => {
+    if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
+    if (activeRecordId === row.id && detailDraft) {
+      setActiveRecordId(null);
+      setDetailDraft(null);
+      return;
+    }
+    const meta = parseFollowupRecord(row);
+    const pName = resolveName(row);
+    const cohortVal = resolveCohort(row, meta);
+    const typeVal = resolveType(row, meta);
+    const progList = resolvePrograms(row, meta);
+    const latestVal = meta.latest_date || '';
+
+    setActiveRecordId(row.id);
+    setDetailDraft({
+      id: row.id,
+      participant_name: pName,
+      cohort: cohortVal,
+      program_type: typeVal,
+      programs: progList,
+      completedCount: meta.completedCount,
+      latest_date: latestVal,
+      next_due_date: latestVal ? addOneMonthDate(latestVal) : '',
+      round1_date: meta.round1_date || '',
+      round2_date: meta.round2_date || '',
+      round3_date: meta.round3_date || '',
+      note: meta.note || ''
+    });
+  };
+
+  const commitImmediateUpdate = (nextDraft) => {
+    if (!nextDraft || !onUpdateFollowupRow) return;
+    const computedNextDue = nextDraft.latest_date
+      ? addOneMonthDate(nextDraft.latest_date)
+      : '';
+    onUpdateFollowupRow(nextDraft.id, {
+      participant_name: nextDraft.participant_name,
+      cohort: nextDraft.cohort,
+      program_type: nextDraft.program_type,
+      programs: nextDraft.programs,
+      completedCount: nextDraft.completedCount,
+      latest_date: nextDraft.latest_date,
+      next_due_date: computedNextDue,
+      round1_date: nextDraft.round1_date,
+      round2_date: nextDraft.round2_date,
+      round3_date: nextDraft.round3_date,
+      note: nextDraft.note,
+      actorName: currentUserName
+    });
+  };
+
+  const handleDetailLatestDateChange = (nextLatest) => {
+    const norm = normalizeDateInput(nextLatest);
+    setDetailDraft((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        latest_date: norm,
+        next_due_date: norm ? addOneMonthDate(norm) : ''
+      };
+      commitImmediateUpdate(next);
+      return next;
+    });
+  };
+
+  const handleDetailCountChange = (nextCount) => {
+    const clamped = Math.min(3, Math.max(0, Number(nextCount) || 0));
+    setDetailDraft((prev) => {
+      if (!prev) return prev;
+      const next = {
+        ...prev,
+        completedCount: clamped
+      };
+      commitImmediateUpdate(next);
+      return next;
+    });
+  };
+
+  const toggleDetailProgram = (prog) => {
+    setDetailDraft((prev) => {
+      if (!prev) return prev;
+      const exists = prev.programs.includes(prog);
+      const nextProgs = exists
+        ? prev.programs.filter((p) => p !== prog)
+        : [...prev.programs, prog];
+      const next = { ...prev, programs: nextProgs };
+      commitImmediateUpdate(next);
+      return next;
+    });
+  };
+
+  const handleDetailNoteChange = (nextNote) => {
+    setDetailDraft((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, note: nextNote };
+      if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = setTimeout(() => {
+        commitImmediateUpdate(next);
+      }, 450);
+      return next;
+    });
+  };
+
+  const handleDetailNoteBlur = () => {
+    if (noteTimerRef.current) {
+      clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
+    if (detailDraft) {
+      commitImmediateUpdate(detailDraft);
+    }
+  };
+
+  const percentMap = { 0: 0, 1: 33, 2: 67, 3: 100 };
+  const draftPercent = detailDraft ? percentMap[detailDraft.completedCount] ?? 0 : 0;
+
+  return (
+    <div className="followup-page-shell">
+      <div className="page-heading compact-heading">
+        <div>
+          <p className="eyebrow">FOLLOW-UP MANAGEMENT</p>
+          <h1>{pageTitle || '사후관리'}</h1>
+          <p className="muted">
+            [수료] 및 [장기수료] 참여자 기준 사후관리 진행현황, 완료율 및 필요 인원을 확인하고 관리합니다.
+          </p>
+        </div>
+
+        <div className="page-actions-row">
+          <button type="button" className="secondary" onClick={onBulkSync}>
+            <RefreshCw size={15} /> 참여자 DB 일괄 연동
+          </button>
+          <button
+  type="button"
+  className={batchSortOpen ? 'primary' : 'secondary'}
+  onClick={() => onToggleBatchSort?.()}
+>
+  <ArrowUpDown size={15} /> 열 일괄 정렬
+</button>
+          <button type="button" className="primary" onClick={onOpenNew}>
+            <Plus size={16} /> 참여자 등록
+          </button>
+          {selectedIds.length > 0 && onBulkDeleteRows && (
+            <button type="button" className="danger" onClick={onBulkDeleteRows}>
+              <Trash2 size={15} /> 선택 {selectedIds.length}명 삭제
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="fu-top-overview-grid">
+        <div className="fu-rate-card fu-hero-hoverable">
+          <div className="fu-donut-large-wrap" aria-label={`사후관리 완료율 ${overviewStats.completionRate}%`}>
+            {(() => {
+              const r = 54;
+              const circ = 2 * Math.PI * r;
+              const dash = (overviewStats.completionRate / 100) * circ;
+              return (
+                <svg viewBox="0 0 138 138" width="138" height="138">
+                  <circle
+                    cx="69"
+                    cy="69"
+                    r={r}
+                    fill="none"
+                    stroke="rgba(30, 58, 138, 0.16)"
+                    strokeWidth="18"
+                  />
+                  <circle
+                    cx="69"
+                    cy="69"
+                    r={r}
+                    fill="none"
+                    stroke="#1e3a8a"
+                    strokeWidth="18"
+                    strokeLinecap="butt"
+                    strokeDasharray={`${dash} ${circ}`}
+                    transform="rotate(-90 69 69)"
+                  />
+                </svg>
+              );
+            })()}
+          </div>
+
+          <div className="fu-rate-col-right">
+            <div className="fu-rate-title">사후관리 완료율</div>
+            <div className="fu-rate-percent-large">
+              {overviewStats.completionRate}
+              <small>%</small>
+            </div>
+            <div className="fu-rate-sub">
+              전체 {overviewStats.totalPossibleSessions}회 중 {overviewStats.completedSessions}회 완료
+            </div>
+          </div>
+        </div>
+
+        <div
+          className="fu-need-card fu-hero-hoverable"
+          onClick={() =>
+            setStatusFilter((prev) => (prev === 'DUE_SOON' ? 'ALL' : 'DUE_SOON'))
+          }
+          title="클릭하여 사후관리 필요 인원 필터링"
+        >
+          <div className="fu-need-icon-flat" aria-hidden="true">
+            <MessageSquareText size={34} />
+          </div>
+          <div className="fu-need-text-block">
+            <div className="fu-need-title">사후관리 필요 인원</div>
+            <div className="fu-need-count-large">
+              {overviewStats.actionNeededCount}
+              <small>명</small>
+            </div>
+            <div className="fu-need-caption">금일 기준</div>
+          </div>
+        </div>
+
+        <div className="fu-progress-card fu-hero-hoverable">
+          <div className="fu-progress-card-head">
+            <h3>사후관리 진행현황</h3>
+            <span>전체 {overviewStats.recordTotal}명 기준 (1차 · 2차 · 3차)</span>
+          </div>
+
+          <div className="fu-round-bars-list">
+            <div
+              className="fu-round-bar-row round-1 fu-sub-hoverable"
+              onClick={() => setStatusFilter((prev) => (prev === '1' ? 'ALL' : '1'))}
+              title="클릭하여 1차 사후관리 대상 필터링"
+            >
+              <div className="fu-round-bar-top">
+                <span className="fu-round-bar-label">1차 사후관리</span>
+                <span className="fu-round-bar-stat">
+                  {overviewStats.round1Count}명 / {overviewStats.recordTotal}명 · <b>{overviewStats.round1Pct}%</b>
+                </span>
+              </div>
+              <div className="fu-round-progress-track">
+                <div
+                  className="fu-round-progress-fill fill-1"
+                  style={{ width: `${overviewStats.round1Pct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="fu-round-bar-row round-2 fu-sub-hoverable"
+              onClick={() => setStatusFilter((prev) => (prev === '2' ? 'ALL' : '2'))}
+              title="클릭하여 2차 사후관리 대상 필터링"
+            >
+              <div className="fu-round-bar-top">
+                <span className="fu-round-bar-label">2차 사후관리</span>
+                <span className="fu-round-bar-stat">
+                  {overviewStats.round2Count}명 / {overviewStats.recordTotal}명 · <b>{overviewStats.round2Pct}%</b>
+                </span>
+              </div>
+              <div className="fu-round-progress-track">
+                <div
+                  className="fu-round-progress-fill fill-2"
+                  style={{ width: `${overviewStats.round2Pct}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className="fu-round-bar-row round-3 fu-sub-hoverable"
+              onClick={() => setStatusFilter((prev) => (prev === '3' ? 'ALL' : '3'))}
+              title="클릭하여 3차 사후관리 대상 필터링"
+            >
+              <div className="fu-round-bar-top">
+                <span className="fu-round-bar-label">3차 사후관리</span>
+                <span className="fu-round-bar-stat">
+                  {overviewStats.round3Count}명 / {overviewStats.recordTotal}명 · <b>{overviewStats.round3Pct}%</b>
+                </span>
+              </div>
+              <div className="fu-round-progress-track">
+                <div
+                  className="fu-round-progress-fill fill-3"
+                  style={{ width: `${overviewStats.round3Pct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="crm-filter-bar">
+        <div className="search">
+          <Search size={17} />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="이름, 기수, 유형, 연계 프로그램, 회차, 날짜 검색..."
+          />
+        </div>
+
+        <select
+          className="crm-filter-select"
+          aria-label="기수 필터"
+          value={cohortFilter}
+          onChange={(e) => setCohortFilter(e.target.value)}
+        >
+          <option value="ALL">기수 전체</option>
+          {filterOptions.cohorts.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="유형 필터"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+        >
+          <option value="ALL">유형 전체</option>
+          {filterOptions.types.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="연계 프로그램 필터"
+          value={programFilter}
+          onChange={(e) => setProgramFilter(e.target.value)}
+        >
+          <option value="ALL">연계 프로그램 전체</option>
+          {filterOptions.programs.map((prog) => (
+            <option key={prog} value={prog}>
+              {prog}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="crm-filter-select"
+          aria-label="사후관리 현황 필터"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+        >
+          {FOLLOWUP_STATUS_FILTERS.map((sf) => (
+            <option key={sf.key} value={sf.key}>
+              {sf.label}
+            </option>
+          ))}
+        </select>
+
+        {hasActiveFilter && (
+          <button type="button" className="text-button" onClick={resetFilters}>
+            필터 초기화
+          </button>
+        )}
+      </div>
+
+      {batchSortOpen && (
+  <PriorityBatchSortBar
+    columns={[
+      { key: 'name', label: '이름', type: 'default' },
+      { key: 'cohort', label: '기수', type: 'default' },
+      { key: 'program_type', label: '유형', type: 'program_type' },
+      { key: 'latest_date', label: '최근 작성일', type: 'default' },
+      { key: 'next_due_date', label: '다음 예정일', type: 'default' }
+    ]}
+    rules={batchRules}
+    active={batchSortActive}
+    onChange={(next) => onApplyBatchRules?.(next)}
+    onReset={() => onResetBatchRules?.()}
+  />
+)}
+
+      <div className={`pm-split-workspace fu-split-layout ${detailDraft ? 'has-inspector' : ''}`}>
+        <div className="table-wrap grid-lined-wrap pm-table-box">
+          <div className="pm-table-scroll-area">
+            <table className="grid-lined-table fu-main-table" style={{ textAlign: 'center', width: '100%' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: '36px', textAlign: 'center', verticalAlign: 'middle' }}>
+                    <input
+                      type="checkbox"
+                      aria-label="전체 선택"
+                      checked={
+                        paginatedRows.length > 0 &&
+                        paginatedRows.every((r) => selectedIds.includes(r.id))
+                      }
+                      onChange={() => onToggleSelectAllRows?.(paginatedRows)}
+                    />
+                  </th>
+                  <th style={{ width: '48px', textAlign: 'center', verticalAlign: 'middle' }}>순번</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>이름</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>기수</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>유형</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>연계 프로그램</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>사후관리 횟수</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>완료율</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>최근 작성일</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>다음 예정일</th>
+                  <th style={{ width: '64px', textAlign: 'center', verticalAlign: 'middle' }}>상세</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="empty">
+                      조건에 일치하는 [수료] 및 [장기수료] 참여자가 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedRows.map((row, idx) => {
+                    const meta = parseFollowupRecord(row);
+                    const pName = resolveName(row);
+                    const cohortVal = resolveCohort(row, meta);
+                    const typeVal = resolveType(row, meta);
+                    const progList = resolvePrograms(row, meta);
+                    const rowNum = (safeCurrentPage - 1) * PAGE_SIZE + idx + 1;
+                    const isChecked = selectedIds.includes(row.id);
+                    const isDetailOpen = activeRecordId === row.id && Boolean(detailDraft);
+                    const cohortSt = getCohortStyle(cohortVal);
+                    const typeSt = getParticipantTypeStyle(typeVal);
+
+                    const autoNextDue = meta.latest_date
+                      ? addOneMonthDate(meta.latest_date)
+                      : '';
+
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`clickable-row ${isDetailOpen ? 'active-row' : ''} ${
+                          isChecked ? 'selected-row' : ''
+                        }`}
+                        onClick={() => handleOpenDetail(row)}
+                      >
+                        <td
+                          style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`${pName} 선택`}
+                            checked={isChecked}
+                            onChange={() => onToggleSelectId?.(row.id)}
+                          />
+                        </td>
+                        <td
+                          style={{
+                            textAlign: 'center',
+                            verticalAlign: 'middle',
+                            color: '#64748b',
+                            fontWeight: 600,
+                            fontVariantNumeric: 'tabular-nums'
+                          }}
+                        >
+                          {rowNum}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', paddingInline: '6px' }}>
+                          <div className="linkage-name-cell fu-name-hover-item">
+                            <span className="linkage-profile-circle" aria-hidden="true">
+                              <svg
+                                viewBox="0 0 36 36"
+                                width="100%"
+                                height="100%"
+                                fill="none"
+                                xmlns="http://www.w3.org/2000/svg"
+                              >
+                                <rect width="36" height="36" fill="#CBD5E1" />
+                                <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                                <path
+                                  d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                                  fill="#FFFFFF"
+                                />
+                              </svg>
+                            </span>
+                            <b className="linkage-name-text">{pName || '-'}</b>
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          <span
+                            className="type-color-badge pm-pill-hover"
+                            style={{
+                              backgroundColor: cohortSt.bg,
+                              color: cohortSt.text,
+                              borderColor: cohortSt.border
+                            }}
+                          >
+                            {cohortVal}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          <span
+                            className="type-color-badge pm-pill-hover"
+                            style={{
+                              backgroundColor: typeSt.bg,
+                              color: typeSt.text,
+                              borderColor: typeSt.border
+                            }}
+                          >
+                            {typeVal}
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                          <div className="fu-prog-badges-cell">
+                            {progList.length === 0 ? (
+                              <span
+                                className="type-color-badge"
+                                style={{
+                                  backgroundColor: getProgramStyle(LINKAGE_PROGRAM_NONE).bg,
+                                  color: getProgramStyle(LINKAGE_PROGRAM_NONE).text,
+                                  borderColor: getProgramStyle(LINKAGE_PROGRAM_NONE).border,
+                                  fontSize: '12px'
+                                }}
+                              >
+                                {LINKAGE_PROGRAM_NONE}
+                              </span>
+                            ) : (
+                              progList.map((prog) => {
+                                const pSt = getProgramStyle(prog);
+                                return (
+                                  <span
+                                    key={prog}
+                                    className="type-color-badge"
+                                    style={{
+                                      backgroundColor: pSt.bg,
+                                      color: pSt.text,
+                                      borderColor: pSt.border,
+                                      fontSize: '12px'
+                                    }}
+                                  >
+                                    {prog}
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <b>{meta.completedCount} / 3회</b>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <span className={`fu-rate-pill count-${meta.completedCount}`}>
+                            {meta.progressPercent}%
+                          </span>
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', fontSize: '13.5px' }}>
+                          {formatSlashYMD(meta.latest_date)}
+                        </td>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', fontSize: '13.5px' }}>
+                          {meta.completedCount < 3 ? formatSlashYMD(autoNextDue) : '-'}
+                        </td>
+                        <td
+                          style={{ textAlign: 'center', verticalAlign: 'middle' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className={`profile-open-btn ${isDetailOpen ? 'is-viewing' : ''}`}
+                            onClick={() => handleOpenDetail(row)}
+                          >
+                            상세
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="pm-table-footer">
+            <span>
+              총 <b>{sortedFollowupRows.length}</b>명 (수료·장기수료 {completedParticipants.length}명 기준)
+            </span>
+
+            <div className="pm-pagination" role="navigation" aria-label="사후관리 목록 페이지 이동">
+              <button
+                type="button"
+                className="pm-page-btn"
+                disabled={safeCurrentPage <= 1}
+                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                aria-label="이전 페이지"
+              >
+                <ChevronLeft size={15} />
+              </button>
+
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  className={`pm-page-btn ${safeCurrentPage === pageNum ? 'active' : ''}`}
+                  onClick={() => setCurrentPage(pageNum)}
+                >
+                  {pageNum}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                className="pm-page-btn"
+                disabled={safeCurrentPage >= totalPages}
+                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                aria-label="다음 페이지"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {detailDraft && (
+          <aside className="panel pm-inspector-panel fu-detail-drawer" aria-label="사후관리 상세 보기 및 수정">
+            <div className="pm-inspector-head">
+              <div className="pm-inspector-profile">
+                <div
+                  className="pm-inspector-avatar"
+                  aria-label="기본 프로필"
+                  style={{
+                    backgroundColor: '#e2e8f0',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden'
+                  }}
+                >
+                  <svg
+                    viewBox="0 0 36 36"
+                    width="100%"
+                    height="100%"
+                    fill="none"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <rect width="36" height="36" fill="#CBD5E1" />
+                    <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                    <path
+                      d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                      fill="#FFFFFF"
+                    />
+                  </svg>
+                </div>
+                <div>
+                  <div className="pm-inspector-title-row">
+                    <h2>{detailDraft.participant_name}</h2>
+                    {detailDraft.cohort && (
+                      <span
+                        className="type-color-badge"
+                        style={{
+                          backgroundColor: getCohortStyle(detailDraft.cohort).bg,
+                          color: getCohortStyle(detailDraft.cohort).text,
+                          borderColor: getCohortStyle(detailDraft.cohort).border
+                        }}
+                      >
+                        {detailDraft.cohort}
+                      </span>
+                    )}
+                    {detailDraft.program_type && (
+                      <span
+                        className="type-color-badge"
+                        style={{
+                          backgroundColor: getParticipantTypeStyle(detailDraft.program_type).bg,
+                          color: getParticipantTypeStyle(detailDraft.program_type).text,
+                          borderColor: getParticipantTypeStyle(detailDraft.program_type).border
+                        }}
+                      >
+                        {detailDraft.program_type}
+                      </span>
+                    )}
+                  </div>
+                  <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 0' }}>
+                    현재 {detailDraft.completedCount} / 3회 ({draftPercent}%)
+                    {detailDraft.completedCount < 3 && (
+                      <> ㆍ 다음 예정일 : {formatSlashYMD(detailDraft.next_due_date)}</>
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="icon-btn"
+                title="상세 패널 닫기"
+                onClick={() => {
+                  if (noteTimerRef.current) {
+                    clearTimeout(noteTimerRef.current);
+                    noteTimerRef.current = null;
+                    commitImmediateUpdate(detailDraft);
+                  }
+                  setDetailDraft(null);
+                  setActiveRecordId(null);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="pm-inspector-body">
+              <div className="fu-detail-form">
+                <div className="fu-field">
+                  <span>연계 프로그램</span>
+                  <div className="fu-drawer-prog-list">
+                    {LINKAGE_SELECTABLE_PROGRAMS.map((prog) => {
+                      const checked = detailDraft.programs.includes(prog);
+                      return (
+                        <button
+                          key={prog}
+                          type="button"
+                          className={`fu-drawer-prog-btn ${checked ? 'is-on' : ''}`}
+                          onClick={() => toggleDetailProgram(prog)}
+                        >
+                          {checked ? '✓ ' : '+ '}
+                          {prog}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="fu-field-row-2">
+                  <label className="fu-field">
+                    <span>사후관리 횟수</span>
+                    <select
+                      value={detailDraft.completedCount}
+                      onChange={(e) => handleDetailCountChange(e.target.value)}
+                    >
+                      <option value={0}>0 / 3회 완료 (0%)</option>
+                      <option value={1}>1 / 3회 완료 (33%)</option>
+                      <option value={2}>2 / 3회 완료 (67%)</option>
+                      <option value={3}>3 / 3회 완료 (100%)</option>
+                    </select>
+                  </label>
+
+                  <label className="fu-field">
+                    <span>완료율</span>
+                    <input type="text" readOnly value={`${draftPercent}%`} className="fu-readonly-box" />
+                  </label>
+                </div>
+
+                <div className="fu-field-row-2">
+                  <label className="fu-field">
+                    <span>최근 작성일 (연/월/일)</span>
+                    <input
+                      type="date"
+                      value={detailDraft.latest_date || ''}
+                      onChange={(e) => handleDetailLatestDateChange(e.target.value)}
+                    />
+                    <small className="fu-helper-date">
+                      표기: {formatSlashYMD(detailDraft.latest_date)}
+                    </small>
+                  </label>
+
+                  <label className="fu-field">
+                    <span>다음 예정일 (1개월 뒤 자동)</span>
+                    <input
+                      type="text"
+                      readOnly
+                      value={detailDraft.completedCount < 3 ? formatSlashYMD(detailDraft.next_due_date) : ''}
+                      className="fu-readonly-box"
+                    />
+                    <small className="fu-helper-date">
+                      {detailDraft.completedCount < 3 ? '작성일 + 1개월 자동 산출' : '3/3회 완료 (100%)'}
+                    </small>
+                  </label>
+                </div>
+
+                <label className="fu-field">
+                  <span>사후관리 메모 / 상담 기록</span>
+                  <textarea
+                    rows={4}
+                    value={detailDraft.note}
+                    onChange={(e) => handleDetailNoteChange(e.target.value)}
+                    onBlur={handleDetailNoteBlur}
+                    placeholder="사후관리 진행 내용 및 특이사항을 입력하세요. (입력 시 자동 반영)"
+                  />
+                </label>
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default App;
