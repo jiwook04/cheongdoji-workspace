@@ -78,13 +78,51 @@ export default function AuthScreen({ supabase, brandTitle = '청도지 WORKSPACE
           } else {
             setError(signUpError.message);
           }
-        } else if (data?.session) {
-          setNotice(`${trimmedName}님, 회원가입이 완료되었습니다.`);
         } else {
-          setNotice('계정이 생성되었습니다. 로그인 버튼을 눌러 접속해 주세요.');
-          setMode('login');
-          setPassword('');
-          setPasswordConfirm('');
+          // managers 테이블에 자동 등록(이미 있으면 연결)
+          const createdUserId = data?.user?.id || null;
+          const { data: existingManagers } = await supabase
+            .from('managers')
+            .select('id, name, email, user_id');
+
+          const matched = (existingManagers || []).find(
+            (m) =>
+              (createdUserId && m.user_id === createdUserId) ||
+              (m.email && m.email.toLowerCase() === email.toLowerCase()) ||
+              String(m.name || '').trim() === trimmedName
+          );
+
+          if (matched) {
+            await supabase
+              .from('managers')
+              .update({
+                user_id: createdUserId || matched.user_id,
+                email,
+                role
+              })
+              .eq('id', matched.id);
+          } else {
+            await supabase.from('managers').insert({
+              name: trimmedName,
+              role,
+              memo: '',
+              phone: '',
+              is_active: true,
+              user_id: createdUserId,
+              email,
+              is_logged_in: Boolean(data?.session),
+              last_seen_at: data?.session ? new Date().toISOString() : null
+            });
+          }
+
+          if (data?.session) {
+            setNotice(`${trimmedName}님, 회원가입 및 담당자 등록이 완료되었습니다.`);
+          } else {
+            setNotice(`${trimmedName}님, 회원가입 및 담당자 등록이 완료되었습니다. 로그인해 주세요.`);
+            setMode('login');
+            setPassword('');
+            setPasswordConfirm('');
+          }
         }
       }
     } finally {

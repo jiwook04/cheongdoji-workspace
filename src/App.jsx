@@ -482,7 +482,7 @@ const parseParticipantMeta = (record) => {
   };
 };
 
-const buildParticipantPayload = (srcForm, existingRow = null) => {
+const buildParticipantPayload = (srcForm, existingRow = null, ownerId = null, actorName = '') => {
   const existingMeta = existingRow ? parseParticipantMeta(existingRow) : {};
   const yearVal = /^\d{4}$/.test(String(srcForm.year || '').replace(/[^0-9]/g, '').trim())
     ? String(srcForm.year).replace(/[^0-9]/g, '').trim()
@@ -513,13 +513,16 @@ const buildParticipantPayload = (srcForm, existingRow = null) => {
     close_counseling_logs: closeLogsVal
   });
 
+  const resolvedUserId = existingRow?.user_id || ownerId || null;
+
   return {
     name: String(srcForm.name || '').trim(),
     phone: String(srcForm.phone || existingRow?.phone || '').trim(),
     cohort: String(srcForm.cohort || '1기').trim(),
-    manager: String(srcForm.manager || existingRow?.manager || '').trim(),
+    manager: String(srcForm.manager || existingRow?.manager || actorName || '').trim(),
     status: normalizeParticipantStatus(srcForm.status || '참여중'),
-    memo: memoJson
+    memo: memoJson,
+    ...(resolvedUserId ? { user_id: resolvedUserId } : {})
   };
 };
 
@@ -985,10 +988,267 @@ function App() {
 
   const currentUserId = session?.user?.id || null;
 
-  const handleLogout = async () => {
-    if (!supabase) return;
-    await supabase.auth.signOut();
+  const cleanMgrLabel = (raw = '') =>
+  String(raw || '')
+    .replace(/^(선임\s*매니저|매니저)\s*/g, '')
+    .trim();
+
+const updateManagerLoginStatus = async (user, isLoggedIn) => {
+  if (!supabase || !user) return;
+
+  const meta = user.user_metadata || {};
+  const targetName =
+    cleanMgrLabel(meta.full_name || meta.name || '') ||
+    (user.email ? user.email.split('@')[0] : '');
+  const targetRole = meta.role || '매니저';
+  const nowIso = new Date().toISOString();
+
+  const { data: list, error } = await supabase.from('managers').select('*');
+  if (error) {
+    console.error('managers 조회 실패:', error.message);
+    return;
+  }
+
+  const found = (list || []).find((m) => {
+    if (m.user_id && String(m.user_id) === String(user.id)) return true;
+    if (
+      m.email &&
+      user.email &&
+      String(m.email).trim().toLowerCase() === String(user.email).trim().toLowerCase()
+    ) {
+      return true;
+    }
+    return targetName && cleanMgrLabel(m.name) === targetName;
+  });
+
+  if (found) {
+    await supabase
+      .from('managers')
+      .update({
+        user_id: user.id,
+        email: user.email || found.email || null,
+        is_logged_in: Boolean(isLoggedIn),
+        last_seen_at: nowIso
+      })
+      .eq('id', found.id);
+  } else if (isLoggedIn && targetName) {
+    await supabase.from('managers').insert({
+      name: targetName,
+      role: targetRole,
+      memo: '',
+      phone: '',
+      is_active: true,
+      user_id: user.id,
+      email: user.email || null,
+      is_logged_in: true,
+      last_seen_at: nowIso
+    });
+  }
+
+  if (typeof load === 'function') {
+    await load();
+  }
+};
+
+useEffect(() => {
+  if (!supabase || !session?.user) return;
+
+  updateManagerLoginStatus(session.user, true);
+
+  const timer = setInterval(() => {
+    supabase
+      .from('managers')
+      .update({
+        is_logged_in: true,
+        last_seen_at: new Date().toISOString()
+      })
+      .eq('user_id', session.user.id)
+      .then(() => {});
+  }, 60000);
+
+  const handleUnload = () => {
+    const token = session?.access_token || supabaseAnonKey;
+    if (!supabaseUrl || !supabaseAnonKey) return;
+    fetch(
+      `${supabaseUrl}/rest/v1/managers?user_id=eq.${encodeURIComponent(session.user.id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body: JSON.stringify({
+          is_logged_in: false,
+          last_seen_at: new Date().toISOString()
+        }),
+        keepalive: true
+      }
+    ).catch(() => {});
   };
+
+  window.addEventListener('pagehide', handleUnload);
+
+  const channel = supabase
+    .channel('realtime-managers-status')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'managers' },
+      () => {
+        if (typeof load === 'function') load();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener('pagehide', handleUnload);
+    supabase.removeChannel(channel);
+  };
+}, [supabase, session?.user?.id]);
+
+  const handleSignOut = async () => {
+  const userToSignOut = session?.user || null;
+
+  try {
+    if (supabase && userToSignOut) {
+      await supabase
+        .from('managers')
+        .update({
+          is_logged_in: false,
+          last_seen_at: new Date().toISOString()
+        })
+        .or(
+          `user_id.eq.${userToSignOut.id}${
+            userToSignOut.email ? `,email.eq.${userToSignOut.email}` : ''
+          }`
+        );
+    }
+  } catch (err) {
+    console.warn('오프라인 전환 실패(무시하고 로그아웃 진행):', err);
+  } finally {
+    try {
+      if (supabase) {
+        await supabase.auth.signOut({ scope: 'local' });
+      }
+    } catch (_) {}
+
+    // 브라우저에 남은 Supabase 세션 토큰 정리 후 상태 초기화
+    Object.keys(localStorage).forEach((k) => {
+      if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
+        localStorage.removeItem(k);
+      }
+    });
+    setSession(null);
+  }
+};
+
+  // 로그아웃 버튼 핸들러 예시 (기존 로그아웃 함수에 아래 로직을 연결)
+  const handleLogout = async () => {
+  const activeUser = session?.user;
+
+  // 1. 오프라인 상태 반영 (실패하더라도 로그아웃 진행을 막지 않음)
+  if (supabase && activeUser) {
+    try {
+      await setManagerPresence(supabase, activeUser, false);
+    } catch (err) {
+      console.warn('오프라인 상태 업데이트 중 오류:', err);
+    }
+  }
+
+  // 2. Supabase 세션 종료
+  if (supabase) {
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) {
+        console.error('signOut 오류:', error.message);
+      }
+    } catch (err) {
+      console.error('signOut 예외:', err);
+    }
+  }
+
+  // 3. 화면 상태 즉시 초기화
+  setSession(null);
+};
+
+// 세션 상태 동기화 + 하트비트 + 창 종료(pagehide) 시 오프라인 전환
+useEffect(() => {
+  if (!supabase) return;
+
+  let activeUser = session?.user || null;
+
+  const markOnline = async (targetUser) => {
+    if (!targetUser) return;
+    await setManagerPresence(supabase, targetUser, true);
+    if (typeof load === 'function') {
+      await load();
+    }
+  };
+
+  if (activeUser) {
+    markOnline(activeUser);
+  }
+
+  const heartbeatId = setInterval(() => {
+    if (activeUser) {
+      supabase
+        .from('managers')
+        .update({
+          is_logged_in: true,
+          last_seen_at: new Date().toISOString()
+        })
+        .eq('user_id', activeUser.id)
+        .then(() => {});
+    }
+  }, 60000);
+
+  const handlePageHide = () => {
+    if (!activeUser || !supabaseUrl || !supabaseAnonKey) return;
+    const accessToken = session?.access_token || supabaseAnonKey;
+    const endpoint = `${supabaseUrl}/rest/v1/managers?user_id=eq.${encodeURIComponent(
+      activeUser.id
+    )}`;
+    const body = JSON.stringify({
+      is_logged_in: false,
+      last_seen_at: new Date().toISOString()
+    });
+
+    try {
+      fetch(endpoint, {
+        method: 'PATCH',
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=minimal'
+        },
+        body,
+        keepalive: true
+      }).catch(() => {});
+    } catch (_) {}
+  };
+
+  window.addEventListener('pagehide', handlePageHide);
+
+  const channel = supabase
+    .channel('public-managers-presence')
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'managers' },
+      () => {
+        if (typeof load === 'function') load();
+      }
+    )
+    .subscribe();
+
+  return () => {
+    clearInterval(heartbeatId);
+    window.removeEventListener('pagehide', handlePageHide);
+    supabase.removeChannel(channel);
+  };
+}, [supabase, session?.user?.id]);
 
   const [rows, setRows] = useState({
     participants: [],
@@ -1116,6 +1376,56 @@ function App() {
       });
     }
   };
+  // 로그인한 계정을 담당자(managers) 데이터베이스에 자동 동기화
+  const syncAuthenticatedManager = async (activeSession, existingManagers = []) => {
+    if (!supabase || !activeSession?.user) return false;
+    const u = activeSession.user;
+    const metaName = stripRolePrefix(
+      u.user_metadata?.full_name || u.user_metadata?.name || (u.email ? u.email.split('@')[0] : '')
+    ).trim();
+    if (!metaName) return false;
+
+    const metaRole = MANAGER_ROLES.includes(u.user_metadata?.role)
+      ? u.user_metadata.role
+      : '매니저';
+    const userEmail = String(u.email || '').trim().toLowerCase();
+
+    const matched = (existingManagers || []).find((m) => {
+      if (m.user_id && String(m.user_id) === String(u.id)) return true;
+      if (m.email && userEmail && String(m.email).trim().toLowerCase() === userEmail) return true;
+      return stripRolePrefix(m.name).trim() === metaName;
+    });
+
+    if (!matched) {
+      const insertCandidates = [
+        { name: metaName, role: metaRole, user_id: u.id, email: u.email || '', memo: '' },
+        { name: metaName, role: metaRole, memo: '' }
+      ];
+      for (const candidate of insertCandidates) {
+        const { error: insErr } = await supabase.from('managers').insert(candidate);
+        if (!insErr) return true;
+      }
+      return false;
+    }
+
+    const needsPatch =
+      (!matched.user_id && u.id) ||
+      (!matched.email && u.email) ||
+      (u.user_metadata?.role && MANAGER_ROLES.includes(u.user_metadata.role) && matched.role !== u.user_metadata.role);
+
+    if (needsPatch) {
+      await supabase
+        .from('managers')
+        .update({
+          role: metaRole,
+          ...(u.id ? { user_id: u.id } : {}),
+          ...(u.email ? { email: u.email } : {})
+        })
+        .eq('id', matched.id);
+      return true;
+    }
+    return false;
+  };
 
   const load = async (uid = currentUserId) => {
     if (!supabase) return;
@@ -1138,7 +1448,7 @@ function App() {
             ? 'consulted_at'
             : 'activity_date';
         let q = supabase.from(n).select('*').order(orderCol, { ascending: false }).limit(500);
-        if ((n === 'consultations' || n === 'followups') && uid) {
+        if ((n === 'participants' || n === 'consultations' || n === 'followups') && uid) {
           q = q.eq('user_id', uid);
         }
         return q;
@@ -1195,11 +1505,30 @@ function App() {
     if (!supabase) return;
     setError('');
     setSavedNotice('');
+
+    // 서버에 저장된 최신 dashboard_config를 먼저 조회하여 다른 계정의 개별 설정이 덮어씌워지지 않게 병합
+    const { data: latestRow } = await supabase
+      .from('site_settings')
+      .select('dashboard_config')
+      .eq('id', 'default')
+      .maybeSingle();
+
+    const serverDash = normalizeDashboardConfig(latestRow?.dashboard_config);
+    const incomingDash = normalizeDashboardConfig(nextConfig.dashboard_config);
     const orderedMenus = normalizeMenuOrder(nextConfig.menu_order);
+
+    const mergedByUser = {
+      ...(latestRow?.dashboard_config?.pm_class_cards_by_user || {}),
+      ...(nextConfig.dashboard_config?.pm_class_cards_by_user || {})
+    };
+
     const mergedDash = {
-      ...normalizeDashboardConfig(nextConfig.dashboard_config),
+      ...serverDash,
+      ...incomingDash,
+      pm_class_cards_by_user: mergedByUser,
       menu_order: orderedMenus
     };
+
     const dbPayload = {
       id: 'default',
       brand_title: nextConfig.brand_title,
@@ -1215,10 +1544,12 @@ function App() {
     const { error: saveError } = await supabase
       .from('site_settings')
       .upsert(dbPayload, { onConflict: 'id' });
+
     if (saveError) {
       setError(saveError.message);
       return;
     }
+
     setSiteConfig({
       ...dbPayload,
       menu_order: orderedMenus
@@ -1560,7 +1891,7 @@ function App() {
     const table = tableByPage[page];
     if (!table || !supabase) return;
 
-    if ((table === 'consultations' || table === 'followups') && !currentUserId) {
+    if ((table === 'participants' || table === 'consultations' || table === 'followups') && !currentUserId) {
       setError('로그인 정보가 확인되지 않아 개인 데이터를 저장할 수 없습니다.');
       return;
     }
@@ -1610,7 +1941,7 @@ function App() {
       delete payload.endTime;
     } else if (table === 'participants') {
       const existingRow = editing ? (rows.participants || []).find((p) => p.id === editing) : null;
-      payload = buildParticipantPayload(form, existingRow);
+      payload = buildParticipantPayload(form, existingRow, currentUserId, actorName);
     } else if (table === 'managers') {
       payload.role = MANAGER_ROLES.includes(payload.role) ? payload.role : '매니저';
       delete payload.phone;
@@ -1622,7 +1953,7 @@ function App() {
 
     if (editing) {
       let upQuery = supabase.from(table).update(payload).eq('id', editing);
-      if ((table === 'consultations' || table === 'followups') && currentUserId) {
+      if ((table === 'participants' || table === 'consultations' || table === 'followups') && currentUserId) {
         upQuery = upQuery.eq('user_id', currentUserId);
       }
       const { error: upError } = await upQuery;
@@ -1671,16 +2002,15 @@ function App() {
           : currentMeta.close_counseling_logs,
       memo: patchFields.memo !== undefined ? patchFields.memo : currentMeta.note
     };
-    const updatedPayload = buildParticipantPayload(mergedForm, row);
-    const { error: upErr } = await supabase
+    const updatedPayload = buildParticipantPayload(mergedForm, row, currentUserId, currentUserName);
+    let upQuery = supabase
       .from('participants')
       .update(updatedPayload)
       .eq('id', row.id);
-    if (upErr) {
-      setError(upErr.message);
-      return;
+    if (currentUserId) {
+      upQuery = upQuery.eq('user_id', currentUserId);
     }
-    await load(currentUserId);
+    const { error: upErr } = await upQuery;
   };
 
   // [출결 관리] 셀 직접 수정 핸들러
@@ -1850,7 +2180,7 @@ function App() {
     if (!table) return;
     if (!confirm('이 항목을 삭제할까요?')) return;
     let delQuery = supabase.from(table).delete().eq('id', id);
-    if ((table === 'consultations' || table === 'followups') && currentUserId) {
+    if ((table === 'participants' || table === 'consultations' || table === 'followups') && currentUserId) {
       delQuery = delQuery.eq('user_id', currentUserId);
     }
     const { error: delError } = await delQuery;
@@ -2077,7 +2407,7 @@ function App() {
     if (!table) return;
     if (!confirm(`선택한 ${selectedIds.length}건을 삭제할까요?`)) return;
     let delQuery = supabase.from(table).delete().in('id', selectedIds);
-    if ((table === 'consultations' || table === 'followups') && currentUserId) {
+    if ((table === 'participants' || table === 'consultations' || table === 'followups') && currentUserId) {
       delQuery = delQuery.eq('user_id', currentUserId);
     }
     const { error: delErr } = await delQuery;
@@ -2570,9 +2900,21 @@ function App() {
       <aside className={'sidebar ' + (mobileNav ? 'show' : '')}>
         <div className="brand">
           <div className="brand-mark small">청</div>
-          <div>
-            <b>{siteConfig.brand_title || '청도지 WORKSPACE'}</b>
-            <small>{siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}</small>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%' }}>
+              <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {siteConfig.brand_title || '청도지 WORKSPACE'}
+              </b>
+              <PageHelpBadge
+                helpKey="dashboard_sidebar"
+                title="대시보드"
+                defaultText="사이드바 메뉴로 각 업무 화면에 이동할 수 있으며, 대시보드에서 공지사항, 오늘·이번주 일정, 사후관리 현황, 모집 일정 및 기수별 참여자 비율을 한눈에 확인할 수 있습니다."
+                siteConfig={siteConfig}
+                onSaveSettings={saveSettings}
+                buttonSize={18}
+              />
+            </div>
+            <small style={{ display: 'block' }}>{siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}</small>
           </div>
           <button className="mobile-close" onClick={() => setMobileNav(false)}>
             <X />
@@ -2669,6 +3011,8 @@ function App() {
               rows={rows}
               month={month}
               setMonth={setMonth}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
               onAdd={openNew}
               onAddOnDate={openNewOnDate}
               onEdit={(r) => {
@@ -2680,6 +3024,8 @@ function App() {
             <ParticipantGuidesSection
               supabase={supabase}
               currentUserName={currentUserName}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
             />
           ) : page === 'board' ? (
             <ManagerBoardSection
@@ -2689,6 +3035,8 @@ function App() {
               currentUserRole={currentUserRole}
               currentUserId={currentUserId}
               currentUserEmail={session?.user?.email || ''}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
             />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
@@ -2697,6 +3045,7 @@ function App() {
               consultations={rows.consultations || []}
               cohortOptions={cohortOptions}
               currentUserName={currentUserName}
+              currentUserId={currentUserId}
               siteConfig={siteConfig}
               onSaveSettings={saveSettings}
               batchSortOpen={participantBatchOpen}
@@ -2722,6 +3071,8 @@ function App() {
           ) : page === 'consultations' ? (
             <LinkageManagementSection
               pageTitle={pageTitle}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
               rows={filtered}
               allConsultations={rows.consultations || []}
               allParticipants={rows.participants || []}
@@ -2766,6 +3117,8 @@ function App() {
           ) : page === 'followups' ? (
             <FollowupManagementSection
               pageTitle={pageTitle}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
               rows={rows.followups}
               allFollowups={rows.followups}
               allParticipants={rows.participants}
@@ -2797,6 +3150,8 @@ function App() {
           ) : page === 'managers' ? (
             <ManagerManagementSection
               pageTitle={pageTitle}
+              siteConfig={siteConfig}
+              onSaveSettings={saveSettings}
               managers={rows.managers || []}
               participants={rows.participants || []}
               currentUserName={currentUserName}
@@ -4257,7 +4612,16 @@ function SiteSettingsPage({ config, onSave, notice }) {
       <div className="page-heading">
         <div>
           <p className="eyebrow">SITE CUSTOMIZATION</p>
-          <h1>사이트 설정</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>사이트 설정</h1>
+            <PageHelpBadge
+              helpKey="settings"
+              title="사이트 설정"
+              defaultText="사이드바 브랜드 문구와 메뉴 이름·순서·숨김 여부를 설정하고, 대시보드 항목 설정 탭에서 공지사항·배너·모집 일정을 관리할 수 있습니다."
+              siteConfig={config}
+              onSaveSettings={onSave}
+            />
+          </div>
           <p className="muted">사이드바 메뉴 이름·순서와 대시보드 표시 항목을 탭별로 직접 수정합니다.</p>
         </div>
         <div className="month-nav">
@@ -6451,7 +6815,7 @@ function DataTable({
   );
 }
 
-function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
+function CalendarPage({ rows, month, setMonth, siteConfig, onSaveSettings, onAdd, onAddOnDate, onEdit }) {
   const [viewMode, setViewMode] = useState('month');
   const [weekAnchor, setWeekAnchor] = useState(() => {
     const [y, m, d] = today.split('-').map(Number);
@@ -6702,7 +7066,16 @@ function CalendarPage({ rows, month, setMonth, onAdd, onAddOnDate, onEdit }) {
       <div className="page-heading no-print">
         <div>
           <p className="eyebrow">SCHEDULE CALENDAR</p>
-          <h1>사업단 일정</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>사업단 일정</h1>
+            <PageHelpBadge
+              helpKey="schedules"
+              title="사업단 일정"
+              defaultText="월간·주간·목록 보기로 사업단 일정을 확인하고, 구분·담당자 필터로 원하는 일정을 조회할 수 있습니다. 날짜 칸을 눌러 일정을 추가하거나 기존 일정을 클릭해 수정·삭제할 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             날짜 칸을 눌러 전체 일정 확인·일정 추가를 할 수 있고, 일정을 클릭해 상세 확인·수정·삭제할 수 있습니다.
           </p>
@@ -7192,6 +7565,8 @@ function Stats({ rows }) {
 
 function LinkageManagementSection({
   pageTitle,
+  siteConfig,
+  onSaveSettings,
   rows = [],
   allConsultations = [],
   allParticipants = [],
@@ -7436,7 +7811,16 @@ function LinkageManagementSection({
       <div className="page-heading">
         <div>
           <p className="eyebrow">DATA MANAGEMENT</p>
-          <h1>{pageTitle}</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>{pageTitle}</h1>
+            <PageHelpBadge
+              helpKey="consultations"
+              title="사후연계"
+              defaultText="참여자의 사후연계 프로그램(다중 선택), 서류 제출 상태, 특이사항 및 완료 여부를 표에서 직접 수정할 수 있습니다. [참여자 DB 일괄 연동]으로 참여자 명단을 한 번에 가져올 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             기수·유형·사후연계 프로그램(다중 선택)·서류 제출 상태·특이사항·완료 여부를 표에서 직접 눌러 수정합니다.
           </p>
@@ -7778,12 +8162,310 @@ function LinkageManagementSection({
   );
 }
 
+function PageHelpBadge({
+  helpKey = 'default',
+  title = '도움말',
+  defaultText = '',
+  siteConfig,
+  onSaveSettings,
+  align = 'left',
+  buttonSize = 22
+}) {
+  const storageKey = `page_help_text_${helpKey}_v1`;
+  const configMap = siteConfig?.dashboard_config?.page_helps || {};
+
+  const savedText = useMemo(() => {
+    if (typeof configMap[helpKey] === 'string' && configMap[helpKey].trim()) {
+      return configMap[helpKey];
+    }
+    if (helpKey === 'participants') {
+      const legacyCfg = siteConfig?.dashboard_config?.pm_help_text;
+      if (typeof legacyCfg === 'string' && legacyCfg.trim()) return legacyCfg;
+      try {
+        const legacyLocal = localStorage.getItem('pm_help_text_v1');
+        if (typeof legacyLocal === 'string' && legacyLocal.trim()) return legacyLocal;
+      } catch (_) {}
+    }
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (typeof raw === 'string' && raw.trim()) return raw;
+    } catch (_) {}
+    return defaultText;
+  }, [configMap, helpKey, siteConfig?.dashboard_config?.pm_help_text, storageKey, defaultText]);
+
+  const [helpText, setHelpText] = useState(savedText);
+  const [helpDraft, setHelpDraft] = useState(savedText);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpEditing, setHelpEditing] = useState(false);
+  const closeTimerRef = useRef(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const handleMouseEnter = () => {
+    clearCloseTimer();
+    setHelpOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    if (helpEditing) return;
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setHelpOpen(false);
+    }, 220);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
+
+  useEffect(() => {
+    setHelpText(savedText);
+    if (!helpEditing) {
+      setHelpDraft(savedText);
+    }
+  }, [savedText, helpEditing]);
+
+  const handleSave = (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    const cleaned = String(helpDraft || '').trim() || defaultText;
+    setHelpText(cleaned);
+    setHelpDraft(cleaned);
+    setHelpEditing(false);
+    try {
+      localStorage.setItem(storageKey, cleaned);
+      if (helpKey === 'participants') {
+        localStorage.setItem('pm_help_text_v1', cleaned);
+      }
+    } catch (_) {}
+    if (onSaveSettings && siteConfig) {
+      const nextDashboardConfig = {
+        ...(siteConfig.dashboard_config || {}),
+        page_helps: {
+          ...((siteConfig.dashboard_config && siteConfig.dashboard_config.page_helps) || {}),
+          [helpKey]: cleaned
+        }
+      };
+      if (helpKey === 'participants') {
+        nextDashboardConfig.pm_help_text = cleaned;
+      }
+      onSaveSettings({
+        ...siteConfig,
+        dashboard_config: nextDashboardConfig
+      });
+    }
+  };
+
+  const popoverWrapperStyle =
+    align === 'right'
+      ? { top: '100%', right: 0, left: 'auto', paddingTop: '8px' }
+      : { top: '100%', left: 0, right: 'auto', paddingTop: '8px' };
+
+  return (
+    <div
+      style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        aria-label={`${title} 도움말`}
+        onClick={() => {
+          clearCloseTimer();
+          setHelpOpen((prev) => !prev);
+        }}
+        style={{
+          width: `${buttonSize}px`,
+          height: `${buttonSize}px`,
+          borderRadius: '50%',
+          border: '1px solid #94a3b8',
+          backgroundColor: helpOpen ? '#e0e7ff' : '#f8fafc',
+          color: '#334155',
+          fontSize: `${Math.max(11, Math.round(buttonSize * 0.56))}px`,
+          fontWeight: 700,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          padding: 0,
+          lineHeight: 1,
+          flexShrink: 0
+        }}
+      >
+        ?
+      </button>
+
+      {helpOpen && (
+        <div
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          style={{
+            position: 'absolute',
+            ...popoverWrapperStyle,
+            zIndex: 90
+          }}
+        >
+          <div
+            style={{
+              width: '360px',
+              maxWidth: '85vw',
+              backgroundColor: '#ffffff',
+              border: '1px solid #cbd5e1',
+              borderRadius: '10px',
+              boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+              padding: '12px 14px',
+              textAlign: 'left',
+              fontWeight: 'normal'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '6px',
+                gap: '8px'
+              }}
+            >
+              <strong style={{ fontSize: '13px', color: '#0f172a' }}>{title} 도움말</strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                {!helpEditing && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      clearCloseTimer();
+                      setHelpDraft(helpText);
+                      setHelpEditing(true);
+                    }}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      borderRadius: '6px',
+                      padding: '2px 7px',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px'
+                    }}
+                  >
+                    <Pencil size={11} /> 수정
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={`${title} 도움말 닫기`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    clearCloseTimer();
+                    setHelpEditing(false);
+                    setHelpOpen(false);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    padding: '2px',
+                    display: 'inline-flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+
+            {helpEditing ? (
+              <div>
+                <textarea
+                  rows={4}
+                  value={helpDraft}
+                  onChange={(e) => setHelpDraft(e.target.value)}
+                  style={{
+                    width: '100%',
+                    fontSize: '12.5px',
+                    lineHeight: 1.5,
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: '1px solid #3b82f6',
+                    resize: 'vertical',
+                    boxSizing: 'border-box'
+                  }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHelpDraft(helpText);
+                      setHelpEditing(false);
+                    }}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '12px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#475569',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    style={{
+                      padding: '4px 10px',
+                      fontSize: '12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: '#2563eb',
+                      color: '#ffffff',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    저장
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: '12.5px',
+                  lineHeight: 1.55,
+                  color: '#334155',
+                  whiteSpace: 'pre-line'
+                }}
+              >
+                {helpText}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ParticipantManagementSection({
   pageTitle,
   participants = [],
   consultations = [],
   cohortOptions = [],
   currentUserName = '담당자',
+  currentUserId = null,
   siteConfig,
   onSaveSettings,
   batchSortOpen = false,
@@ -7816,28 +8498,80 @@ function ParticipantManagementSection({
   const [selectedId, setSelectedId] = useState(() => participants[0]?.id || null);
   const [detailTab, setDetailTab] = useState('basic');
 
+  // 참여자 관리 도움말 툴팁 및 실시간 수정 상태 (localStorage + siteConfig 연동)
+  const defaultPmHelpText =
+    '참여자 명단 행을 클릭하거나 [보기]를 눌러 우측 상세 패널에서 기본정보·연계 이력·밀착상담·특이사항을 확인할 수 있습니다. 상단 필터와 열 일괄 정렬로 기수·유형·연도·초기상담일 기준 조회가 가능하며, [참여자 등록]으로 새 참여자를 추가할 수 있습니다.';
+  const savedPmHelpText = useMemo(() => {
+    const cfgHelp = siteConfig?.dashboard_config?.pm_help_text;
+    if (typeof cfgHelp === 'string' && cfgHelp.trim()) return cfgHelp;
+    try {
+      const raw = localStorage.getItem('pm_help_text_v1');
+      if (typeof raw === 'string' && raw.trim()) return raw;
+    } catch (_) {}
+    return defaultPmHelpText;
+  }, [siteConfig?.dashboard_config?.pm_help_text]);
+
+  const [pmHelpText, setPmHelpText] = useState(savedPmHelpText);
+  const [pmHelpDraft, setPmHelpDraft] = useState(savedPmHelpText);
+  const [pmHelpOpen, setPmHelpOpen] = useState(false);
+  const [pmHelpEditing, setPmHelpEditing] = useState(false);
+
+  useEffect(() => {
+    setPmHelpText(savedPmHelpText);
+    if (!pmHelpEditing) {
+      setPmHelpDraft(savedPmHelpText);
+    }
+  }, [savedPmHelpText, pmHelpEditing]);
+
+  const handleSavePmHelp = (e) => {
+    e?.preventDefault?.();
+    const cleaned = String(pmHelpDraft || '').trim() || defaultPmHelpText;
+    setPmHelpText(cleaned);
+    setPmHelpDraft(cleaned);
+    setPmHelpEditing(false);
+    try {
+      localStorage.setItem('pm_help_text_v1', cleaned);
+    } catch (_) {}
+    if (onSaveSettings && siteConfig) {
+      onSaveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          pm_help_text: cleaned
+        }
+      });
+    }
+  };
+
   // 밀착상담 이력 전체 펼치기/닫기(토글) 상태
   const [counselingHistoryOpen, setCounselingHistoryOpen] = useState(true);
 
+  const classCardLocalKey = currentUserId
+    ? `pm_class_card_meta_${currentUserId}`
+    : 'pm_class_card_meta_guest';
+
   // 상단 반 카드(수목오후반) 제목 및 기수 텍스트 상태 (localStorage + siteConfig 연동)
   const savedCardMeta = useMemo(() => {
-    const cfgCard = siteConfig?.dashboard_config?.pm_class_card;
-    if (cfgCard && typeof cfgCard === 'object') {
+    const perUserMap = siteConfig?.dashboard_config?.pm_class_cards_by_user;
+    if (currentUserId && perUserMap && typeof perUserMap[currentUserId] === 'object') {
+      const userCard = perUserMap[currentUserId];
       return {
-        title: cfgCard.title || '수목오후반',
-        cohortsText: cfgCard.cohortsText ?? ''
+        title: userCard.title ?? '반 이름 입력',
+        cohortsText: userCard.cohortsText ?? ''
       };
     }
+
     try {
-      const raw = localStorage.getItem('pm_class_card_meta');
+      const raw = localStorage.getItem(classCardLocalKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
-          title: parsed.title || '수목오후반',
+          title: parsed.title ?? '반 이름 입력',
           cohortsText: parsed.cohortsText ?? ''
         };
       }
     } catch (_) {}
+    
     return { title: '수목오후반', cohortsText: '' };
   }, [siteConfig?.dashboard_config?.pm_class_card]);
 
@@ -7850,21 +8584,37 @@ function ParticipantManagementSection({
     setClassCardCohorts(savedCardMeta.cohortsText);
   }, [savedCardMeta.title, savedCardMeta.cohortsText]);
 
-  const persistClassCardMeta = (nextTitle, nextCohorts) => {
+  const persistClassCardMeta = async (nextTitle, nextCohorts) => {
+    const cleanTitle = String(nextTitle || '').trim() || '담당 반 설정';
+    const cleanCohorts = String(nextCohorts ?? '').trim();
+
+    setClassCardTitle(cleanTitle);
+    setClassCardCohorts(cleanCohorts);
+
     try {
       localStorage.setItem(
-        'pm_class_card_meta',
-        JSON.stringify({ title: nextTitle, cohortsText: nextCohorts })
+        classCardLocalKey,
+        JSON.stringify({ title: cleanTitle, cohortsText: cleanCohorts })
       );
     } catch (_) {}
-    if (onSaveSettings && siteConfig) {
-      onSaveSettings({
+
+    if (onSaveSettings && siteConfig && currentUserId) {
+      const prevByUser =
+        siteConfig.dashboard_config?.pm_class_cards_by_user &&
+        typeof siteConfig.dashboard_config.pm_class_cards_by_user === 'object'
+          ? siteConfig.dashboard_config.pm_class_cards_by_user
+          : {};
+
+      await onSaveSettings({
         ...siteConfig,
         dashboard_config: {
           ...(siteConfig.dashboard_config || {}),
-          pm_class_card: {
-            title: nextTitle,
-            cohortsText: nextCohorts
+          pm_class_cards_by_user: {
+            ...prevByUser,
+            [currentUserId]: {
+              title: cleanTitle,
+              cohortsText: cleanCohorts
+            }
           }
         }
       });
@@ -8212,7 +8962,16 @@ function ParticipantManagementSection({
       <div className="page-heading">
         <div>
           <p className="eyebrow">DATA MANAGEMENT</p>
-          <h1>{pageTitle}</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>{pageTitle}</h1>
+            <PageHelpBadge
+              helpKey="participants"
+              title="참여자 관리"
+              defaultText="참여자 명단 행을 클릭하거나 [보기]를 눌러 우측 상세 패널에서 기본정보·연계 이력·밀착상담·특이사항을 확인할 수 있습니다. 상단 필터와 열 일괄 정렬로 기수·유형·연도·초기상담일 기준 조회가 가능하며, [참여자 등록]으로 새 참여자를 추가할 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">전체 참여자 현황 및 상세 정보를 통합 관리합니다.</p>
         </div>
 
@@ -8753,7 +9512,9 @@ function ParticipantManagementSection({
             <div className="pm-inspector-tabs">
               {[
                 { key: 'basic', label: '기본정보' },
-                { key: 'linkage', label: '연계 이력' },
+                ...(selectedParticipantLinkageLogs.length > 0
+                  ? [{ key: 'linkage', label: `연계 이력 (${selectedParticipantLinkageLogs.length}건)` }]
+                  : []),
                 { key: 'counseling', label: `밀착상담 이력 (${selectedCloseCounselingLogs.length})` },
                 { key: 'note', label: '특이사항' }
               ].map((t) => (
@@ -8769,7 +9530,8 @@ function ParticipantManagementSection({
             </div>
 
             <div className="pm-inspector-body">
-              {detailTab === 'basic' && (
+              {(detailTab === 'basic' ||
+                (detailTab === 'linkage' && selectedParticipantLinkageLogs.length === 0)) && (
                 <div className="pm-info-section">
                   <h4>
                     <FileText size={15} /> 기본정보
@@ -8811,21 +9573,15 @@ function ParticipantManagementSection({
                     <span>참여 상태</span>
                     <b>{normalizeParticipantStatus(selectedParticipant.status)}</b>
                   </div>
-                  <div className="summary-line">
-                    <span>연락처</span>
-                    <b>{getPhone(selectedParticipant)}</b>
-                  </div>
                 </div>
               )}
 
-              {detailTab === 'linkage' && (
+              {detailTab === 'linkage' && selectedParticipantLinkageLogs.length > 0 && (
                 <div className="pm-info-section">
                   <h4>
                     <Link2 size={15} /> 사후연계 이력 ({selectedParticipantLinkageLogs.length}건)
                   </h4>
-                  {selectedParticipantLinkageLogs.length === 0 ? (
-                    <Empty text="연결된 사후연계 기록이 없습니다." />
-                  ) : (
+                  {selectedParticipantLinkageLogs.length === 0 ? null : (
                     <div className="profile-history-stack">
                       {selectedParticipantLinkageLogs.map((log, idx) => {
                         const lm = parseLinkageMeta(log);
@@ -9104,13 +9860,7 @@ function ParticipantManagementSection({
                   type="text"
                   placeholder="예: 수목오후반"
                   value={classCardTitle}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setClassCardTitle(nextVal);
-                  }}
-                  onBlur={() => {
-                    persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
-                  }}
+                  onChange={(e) => setClassCardTitle(e.target.value)}
                 />
               </label>
 
@@ -9120,13 +9870,7 @@ function ParticipantManagementSection({
                   type="text"
                   placeholder="예: 1기 / 2기 / 4기 / 6기"
                   value={classCardCohorts}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setClassCardCohorts(nextVal);
-                  }}
-                  onBlur={() => {
-                    persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
-                  }}
+                  onChange={(e) => setClassCardCohorts(e.target.value)}
                 />
               </label>
             </div>
@@ -9135,12 +9879,12 @@ function ParticipantManagementSection({
               <button
                 type="button"
                 className="primary"
-                onClick={() => {
-                  persistClassCardMeta(classCardTitle.trim() || '수목오후반', classCardCohorts);
+                onClick={async () => {
+                  await persistClassCardMeta(classCardTitle, classCardCohorts);
                   setClassEditModalOpen(false);
                 }}
               >
-                닫기
+                저장 후 닫기
               </button>
             </div>
           </div>
@@ -9171,7 +9915,7 @@ const DEFAULT_GUIDE_TEMPLATES = [
   }
 ];
 
-function ParticipantGuidesSection({ supabase, currentUserName = '매니저' }) {
+function ParticipantGuidesSection({ supabase, currentUserName = '매니저', siteConfig, onSaveSettings }) {
   const [guides, setGuides] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -9379,7 +10123,16 @@ function ParticipantGuidesSection({ supabase, currentUserName = '매니저' }) {
       <div className="page-heading">
         <div>
           <p className="eyebrow">SHARED MESSAGE TEMPLATES</p>
-          <h1>참여자 안내</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>참여자 안내</h1>
+            <PageHelpBadge
+              helpKey="guides"
+              title="참여자 안내"
+              defaultText="모든 매니저가 공용으로 사용하는 문자 안내 양식을 등록·수정하고 [내용 복사] 버튼으로 손쉽게 복사해 활용할 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             초기상담 예약 안내, 부재중 안내 등 모든 매니저가 공용으로 사용하는 문자 양식을 등록하고 바로 복사해 사용합니다.
           </p>
@@ -9610,8 +10363,24 @@ function getAvatarToneByName(name) {
   return palette[hash % palette.length];
 }
 
-function BoardCircleAvatar({ name = '매니저', size = 'md', photoUrl = '' }) {
-  const tone = getAvatarToneByName(name);
+function getBoardRoleProfileTone(role = '', name = '') {
+  const compactRole = String(role || '').replace(/\s+/g, '').trim();
+  if (compactRole === '선임매니저' || compactRole.includes('선임')) {
+    return {
+      bg: '#EDE9FE',
+      border: '#8B5CF6',
+      color: '#6D28D9'
+    };
+  }
+  return {
+    bg: '#DBEAFE',
+    border: '#3B82F6',
+    color: '#1D4ED8'
+  };
+}
+
+function BoardCircleAvatar({ name = '매니저', role = '', size = 'md', photoUrl = '' }) {
+  const tone = getBoardRoleProfileTone(role, name);
   const sizeClass = size === 'small' ? 'small' : size === 'tiny' ? 'tiny' : '';
 
   if (photoUrl) {
@@ -9649,11 +10418,11 @@ function BoardCircleAvatar({ name = '매니저', size = 'md', photoUrl = '' }) {
         xmlns="http://www.w3.org/2000/svg"
       >
         <circle cx="18" cy="18" r="18" fill={tone.bg} />
-        <circle cx="18" cy="13.5" r="5.8" fill={tone.color} fillOpacity="0.82" />
+        <circle cx="18" cy="13.5" r="5.8" fill={tone.color} fillOpacity="0.88" />
         <path
           d="M6.8 33.2C8.1 27.4 12.6 23.8 18 23.8C23.4 23.8 27.9 27.4 29.2 33.2"
           fill={tone.color}
-          fillOpacity="0.82"
+          fillOpacity="0.88"
         />
       </svg>
     </span>
@@ -9736,7 +10505,9 @@ function ManagerBoardSection({
   currentUserName = '매니저',
   currentUserRole = '매니저',
   currentUserId = null,
-  currentUserEmail = ''
+  currentUserEmail = '',
+  siteConfig,
+  onSaveSettings
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -10204,36 +10975,119 @@ function ManagerBoardSection({
     }
   };
 
-  // 답글 등록 (텍스트 + 이미지 첨부 가능)
-  const handleAddReply = async (post, commentId, e) => {
+  // 답글 트리 재귀 헬퍼 (답글의 답글/대댓글 무제한 지원)
+  const normalizeReplyNode = (rp, rIdx = 0) => ({
+    id: rp.id || `rep_${rIdx}_${Date.now()}`,
+    author_id: rp.author_id || '',
+    author_name: rp.author_name || '매니저',
+    author_role: rp.author_role || '',
+    content: rp.content || '',
+    images: Array.isArray(rp.images)
+      ? rp.images.filter(Boolean)
+      : rp.image_url
+      ? [rp.image_url]
+      : [],
+    created_at: rp.created_at || new Date().toISOString(),
+    updated_at: rp.updated_at || null,
+    replies: Array.isArray(rp.replies)
+      ? rp.replies.map((sub, sIdx) => normalizeReplyNode(sub, sIdx))
+      : []
+  });
+
+  const appendReplyToTree = (list, targetId, newReply) =>
+    (list || []).map((node) => {
+      if (node.id === targetId) {
+        return { ...node, replies: [...(node.replies || []), newReply] };
+      }
+      if (Array.isArray(node.replies) && node.replies.length > 0) {
+        return { ...node, replies: appendReplyToTree(node.replies, targetId, newReply) };
+      }
+      return node;
+    });
+
+  const updateReplyInTree = (list, targetId, updater) =>
+    (list || []).map((node) => {
+      if (node.id === targetId) {
+        return updater(node);
+      }
+      if (Array.isArray(node.replies) && node.replies.length > 0) {
+        return { ...node, replies: updateReplyInTree(node.replies, targetId, updater) };
+      }
+      return node;
+    });
+
+  const removeReplyFromTree = (list, targetId) =>
+    (list || [])
+      .filter((node) => node.id !== targetId)
+      .map((node) =>
+        Array.isArray(node.replies) && node.replies.length > 0
+          ? { ...node, replies: removeReplyFromTree(node.replies, targetId) }
+          : node
+      );
+
+  const countRepliesInTree = (list) =>
+    (list || []).reduce(
+      (acc, node) => acc + 1 + countRepliesInTree(node.replies || []),
+      0
+    );
+
+  const hasMyReplyInTree = (list) =>
+    (list || []).some((node) => isOwnedByMe(node) || hasMyReplyInTree(node.replies || []));
+
+  const collectImagesFromTree = (list, postId, postCreatedAt) => {
+    const out = [];
+    const reversed = [...(list || [])].reverse();
+    reversed.forEach((node, nIdx) => {
+      const subOut = collectImagesFromTree(node.replies || [], postId, postCreatedAt);
+      out.push(...subOut);
+      (node.images || []).forEach((imgSrc, iIdx) => {
+        out.push({
+          key: `${postId}_tree_${node.id}_${iIdx}_${nIdx}`,
+          postId,
+          src: imgSrc,
+          author: node.author_name,
+          createdAt: node.created_at || postCreatedAt
+        });
+      });
+    });
+    return out;
+  };
+
+  // 답글 등록 (댓글 및 답글 모두에 무제한 계층 답글 가능, 텍스트 + 이미지 첨부 가능)
+  const handleAddReply = async (post, targetParentId, e) => {
     e.preventDefault();
-    const text = String(replyInputs[commentId] || '').trim();
-    const imgs = replyImagesMap[commentId] || [];
+    const text = String(replyInputs[targetParentId] || '').trim();
+    const imgs = replyImagesMap[targetParentId] || [];
     if (!text && imgs.length === 0) return;
 
     const newReply = {
-      id: 'rep_' + Date.now(),
+      id: 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       author_id: currentUserId || '',
       author_name: currentUserName,
       author_role: currentUserRole,
       content: text,
       images: imgs,
-      created_at: new Date().toISOString()
+      created_at: new Date().toISOString(),
+      replies: []
     };
 
-    const nextComments = (post.comments || []).map((c) =>
-      c.id === commentId
-        ? { ...c, replies: [...(c.replies || []), newReply] }
-        : c
-    );
+    const nextComments = (post.comments || []).map((c) => {
+      if (c.id === targetParentId) {
+        return { ...c, replies: [...(c.replies || []), newReply] };
+      }
+      if (Array.isArray(c.replies) && c.replies.length > 0) {
+        return { ...c, replies: appendReplyToTree(c.replies, targetParentId, newReply) };
+      }
+      return c;
+    });
 
     const nextList = posts.map((p) =>
       p.id === post.id ? { ...p, comments: nextComments } : p
     );
 
-    setReplyInputs((prev) => ({ ...prev, [commentId]: '' }));
-    setReplyImagesMap((prev) => ({ ...prev, [commentId]: [] }));
-    setReplyOpenMap((prev) => ({ ...prev, [commentId]: true }));
+    setReplyInputs((prev) => ({ ...prev, [targetParentId]: '' }));
+    setReplyImagesMap((prev) => ({ ...prev, [targetParentId]: [] }));
+    setReplyOpenMap((prev) => ({ ...prev, [targetParentId]: true }));
 
     if (useLocalFallback || !supabase) {
       saveLocalPosts(nextList);
@@ -10252,28 +11106,20 @@ function ManagerBoardSection({
     }
   };
 
-  // 답글 수정/삭제
-  const handleSaveEditReply = async (post, commentId, replyId) => {
+  // 답글 수정/삭제 (계층 구조 전체 지원)
+  const handleSaveEditReply = async (post, _commentId, replyId) => {
     const cleanText = editingReplyText.trim();
     if (!cleanText && editingReplyImages.length === 0) return;
 
-    const nextComments = (post.comments || []).map((c) =>
-      c.id === commentId
-        ? {
-            ...c,
-            replies: (c.replies || []).map((rp) =>
-              rp.id === replyId
-                ? {
-                    ...rp,
-                    content: cleanText,
-                    images: editingReplyImages,
-                    updated_at: new Date().toISOString()
-                  }
-                : rp
-            )
-          }
-        : c
-    );
+    const nextComments = (post.comments || []).map((c) => ({
+      ...c,
+      replies: updateReplyInTree(c.replies || [], replyId, (rp) => ({
+        ...rp,
+        content: cleanText,
+        images: editingReplyImages,
+        updated_at: new Date().toISOString()
+      }))
+    }));
 
     const nextList = posts.map((p) =>
       p.id === post.id ? { ...p, comments: nextComments } : p
@@ -10296,14 +11142,13 @@ function ManagerBoardSection({
     }
   };
 
-  const handleDeleteReply = async (post, commentId, replyId) => {
+  const handleDeleteReply = async (post, _commentId, replyId) => {
     if (!confirm('이 답글을 삭제할까요?')) return;
 
-    const nextComments = (post.comments || []).map((c) =>
-      c.id === commentId
-        ? { ...c, replies: (c.replies || []).filter((rp) => rp.id !== replyId) }
-        : c
-    );
+    const nextComments = (post.comments || []).map((c) => ({
+      ...c,
+      replies: removeReplyFromTree(c.replies || [], replyId)
+    }));
 
     const nextList = posts.map((p) =>
       p.id === post.id ? { ...p, comments: nextComments } : p
@@ -10327,9 +11172,7 @@ function ManagerBoardSection({
 
   const hasMyCommentOrReply = (post) => {
     return (post.comments || []).some(
-      (c) =>
-        isOwnedByMe(c) ||
-        (c.replies || []).some((rp) => isOwnedByMe(rp))
+      (c) => isOwnedByMe(c) || hasMyReplyInTree(c.replies || [])
     );
   };
 
@@ -10363,18 +11206,8 @@ function ManagerBoardSection({
 
       const reversedComments = [...(post.comments || [])].reverse();
       reversedComments.forEach((cmt) => {
-        const reversedReplies = [...(cmt.replies || [])].reverse();
-        reversedReplies.forEach((rp, rIdx) => {
-          (rp.images || []).forEach((src, idx) => {
-            items.push({
-              key: `${post.id}_rep_${rp.id}_${idx}_${rIdx}`,
-              postId: post.id,
-              src,
-              author: rp.author_name,
-              createdAt: rp.created_at
-            });
-          });
-        });
+        const treeImgs = collectImagesFromTree(cmt.replies || [], post.id, post.created_at);
+        items.push(...treeImgs);
 
         (cmt.images || []).forEach((src, idx) => {
           items.push({
@@ -10400,7 +11233,7 @@ function ManagerBoardSection({
           0
         );
         const totalComments = (post.comments || []).reduce(
-          (sum, c) => sum + 1 + (c.replies?.length || 0),
+          (sum, c) => sum + 1 + countRepliesInTree(c.replies || []),
           0
         );
         return {
@@ -10489,7 +11322,16 @@ function ManagerBoardSection({
       <div className="page-heading">
         <div>
           <p className="eyebrow">SHARED MANAGER FEED</p>
-          <h1>게시판</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>게시판</h1>
+            <PageHelpBadge
+              helpKey="board"
+              title="게시판"
+              defaultText="매니저 공용 소통 공간으로 글·사진을 공유하고 공감 이모지와 댓글·답글로 자유롭게 의견을 나눌 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             모든 매니저에게 실시간으로 공유되는 공용 소통 피드입니다. 건의사항, 업무 이야기, 사진을 자유롭게 나누고 공감과 댓글로 소통해 보세요.
           </p>
@@ -10589,7 +11431,7 @@ function ManagerBoardSection({
                 {displayManagers.map((mgr) => (
                   <div key={mgr.id} className="board-manager-row">
                     <div className="board-manager-info">
-                      <BoardCircleAvatar name={mgr.name} size="small" />
+                      <BoardCircleAvatar name={mgr.name} role={mgr.role} size="small" />
                       <div className="board-manager-text">
                         <b>{mgr.name}</b>
                         <small>{mgr.role}</small>
@@ -10615,7 +11457,7 @@ function ManagerBoardSection({
           <section className="panel board-composer-card">
             <form onSubmit={handleCreatePost}>
               <div className="board-composer-top">
-                <BoardCircleAvatar name={currentUserName} />
+                <BoardCircleAvatar name={currentUserName} role={currentUserRole} />
 
                 <div className="board-composer-main">
                   <div className="board-composer-author">
@@ -10722,7 +11564,7 @@ function ManagerBoardSection({
                     {/* 글 상단: 동그란 프로필 + 이름 + 역할 + 시간 */}
                     <div className="board-post-header">
                       <div className="board-post-author-wrap">
-                        <BoardCircleAvatar name={post.author_name} />
+                        <BoardCircleAvatar name={post.author_name} role={post.author_role} />
                         <div className="board-author-meta">
                           <div className="board-author-name-row">
                             <b className="board-author-name">{post.author_name}</b>
@@ -10924,7 +11766,7 @@ function ManagerBoardSection({
                             return (
                               <div key={cmt.id} className="board-comment-thread">
                                 <div className="board-comment-row">
-                                  <BoardCircleAvatar name={cmt.author_name} size="small" />
+                                  <BoardCircleAvatar name={cmt.author_name} role={cmt.author_role} size="small" />
 
                                   <div className="board-comment-bubble">
                                     <div className="board-comment-head">
@@ -11071,129 +11913,265 @@ function ManagerBoardSection({
                                   </div>
                                 </div>
 
-                                {/* 답글 목록 */}
-                                {Array.isArray(cmt.replies) && cmt.replies.length > 0 && (
-                                  <div className="board-replies-list">
-                                    {cmt.replies.map((rp) => {
-                                      const isReplyMine = isOwnedByMe(rp);
-                                      const isEditingThisReply = editingReplyId === rp.id;
+                                {/* 답글 목록 (답글의 답글 계층 지원) */}
+                                {Array.isArray(cmt.replies) && cmt.replies.length > 0 && (() => {
+                                  const renderNestedReplies = (replyList, depth = 1) => (
+                                    <div
+                                      className="board-replies-list"
+                                      style={
+                                        depth > 1
+                                          ? {
+                                              marginLeft: '18px',
+                                              paddingLeft: '10px',
+                                              borderLeft: '2px solid #cbd5e1'
+                                            }
+                                          : undefined
+                                      }
+                                    >
+                                      {replyList.map((rp) => {
+                                        const isReplyMine = isOwnedByMe(rp);
+                                        const isEditingThisReply = editingReplyId === rp.id;
+                                        const isNestedBoxOpen = Boolean(replyOpenMap[rp.id]);
+                                        const pendingNestedImgs = replyImagesMap[rp.id] || [];
+                                        const childCount = countRepliesInTree(rp.replies || []);
 
-                                      return (
-                                        <div key={rp.id} className="board-reply-row">
-                                          <CornerDownRight
-                                            size={15}
-                                            className="board-reply-branch-icon"
-                                          />
-                                          <BoardCircleAvatar name={rp.author_name} size="tiny" />
+                                        return (
+                                          <div key={rp.id} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                            <div className="board-reply-row">
+                                              <CornerDownRight
+                                                size={15}
+                                                className="board-reply-branch-icon"
+                                              />
+                                              <BoardCircleAvatar name={rp.author_name} role={rp.author_role} size="tiny" />
 
-                                          <div className="board-comment-bubble is-reply">
-                                            <div className="board-comment-head">
-                                              <div className="board-comment-author">
-                                                <b>{rp.author_name}</b>
-                                                {rp.author_role && (
-                                                  <span className="board-mini-role">
-                                                    {rp.author_role}
-                                                  </span>
+                                              <div className="board-comment-bubble is-reply">
+                                                <div className="board-comment-head">
+                                                  <div className="board-comment-author">
+                                                    <b>{rp.author_name}</b>
+                                                    {rp.author_role && (
+                                                      <span className="board-mini-role">
+                                                        {rp.author_role}
+                                                      </span>
+                                                    )}
+                                                    <span className="board-comment-time">
+                                                      {formatBoardTimestamp(rp.created_at)}
+                                                      {rp.updated_at ? ' · 수정됨' : ''}
+                                                    </span>
+                                                  </div>
+
+                                                  {isReplyMine && !isEditingThisReply && (
+                                                    <div className="board-comment-actions">
+                                                      <button
+                                                        type="button"
+                                                        className="board-text-action"
+                                                        onClick={() => {
+                                                          setEditingReplyId(rp.id);
+                                                          setEditingReplyText(rp.content || '');
+                                                          setEditingReplyImages(rp.images || []);
+                                                        }}
+                                                      >
+                                                        수정
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        className="board-text-action danger"
+                                                        onClick={() =>
+                                                          handleDeleteReply(post, cmt.id, rp.id)
+                                                        }
+                                                      >
+                                                        삭제
+                                                      </button>
+                                                    </div>
+                                                  )}
+                                                </div>
+
+                                                {isEditingThisReply ? (
+                                                  <div className="board-inline-edit-box">
+                                                    <div className="board-inline-edit-row">
+                                                      <input
+                                                        type="text"
+                                                        value={editingReplyText}
+                                                        onChange={(e) =>
+                                                          setEditingReplyText(e.target.value)
+                                                        }
+                                                        onKeyDown={(e) => {
+                                                          if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleSaveEditReply(post, cmt.id, rp.id);
+                                                          }
+                                                        }}
+                                                      />
+                                                      <label
+                                                        className="board-attach-icon-btn"
+                                                        title="이미지 추가"
+                                                      >
+                                                        <ImageIcon size={15} />
+                                                        <input
+                                                          type="file"
+                                                          accept="image/*"
+                                                          multiple
+                                                          hidden
+                                                          onChange={(e) => {
+                                                            compressImageFiles(
+                                                              e.target.files,
+                                                              (encoded) => {
+                                                                setEditingReplyImages((prev) =>
+                                                                  [...prev, ...encoded].slice(0, 3)
+                                                                );
+                                                              }
+                                                            );
+                                                            e.target.value = '';
+                                                          }}
+                                                        />
+                                                      </label>
+                                                      <button
+                                                        type="button"
+                                                        className="primary"
+                                                        onClick={() =>
+                                                          handleSaveEditReply(post, cmt.id, rp.id)
+                                                        }
+                                                      >
+                                                        저장
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        className="secondary"
+                                                        onClick={() => setEditingReplyId(null)}
+                                                      >
+                                                        취소
+                                                      </button>
+                                                    </div>
+                                                    {editingReplyImages.length > 0 && (
+                                                      <div className="board-comment-preview-row">
+                                                        {editingReplyImages.map((src, idx) => (
+                                                          <div key={idx} className="board-comment-thumb">
+                                                            <img src={src} alt="수정 첨부" />
+                                                            <button
+                                                              type="button"
+                                                              onClick={() =>
+                                                                setEditingReplyImages((prev) =>
+                                                                  prev.filter((_, i) => i !== idx)
+                                                                )
+                                                              }
+                                                            >
+                                                              <X size={11} />
+                                                            </button>
+                                                          </div>
+                                                        ))}
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                ) : (
+                                                  <>
+                                                    {rp.content && (
+                                                      <p className="board-comment-text">{rp.content}</p>
+                                                    )}
+                                                    {Array.isArray(rp.images) &&
+                                                      rp.images.length > 0 && (
+                                                        <div className="board-comment-media-row">
+                                                          {rp.images.map((imgSrc, idx) => (
+                                                            <button
+                                                              key={idx}
+                                                              type="button"
+                                                              className="board-comment-media-btn"
+                                                              onClick={() => setLightboxSrc(imgSrc)}
+                                                            >
+                                                              <img
+                                                                src={imgSrc}
+                                                                alt={`답글 첨부 이미지 ${idx + 1}`}
+                                                              />
+                                                            </button>
+                                                          ))}
+                                                        </div>
+                                                      )}
+                                                  </>
                                                 )}
-                                                <span className="board-comment-time">
-                                                  {formatBoardTimestamp(rp.created_at)}
-                                                  {rp.updated_at ? ' · 수정됨' : ''}
-                                                </span>
-                                              </div>
 
-                                              {isReplyMine && !isEditingThisReply && (
-                                                <div className="board-comment-actions">
+                                                <div className="board-comment-footer-actions" style={{ marginTop: '4px' }}>
                                                   <button
                                                     type="button"
                                                     className="board-text-action"
-                                                    onClick={() => {
-                                                      setEditingReplyId(rp.id);
-                                                      setEditingReplyText(rp.content || '');
-                                                      setEditingReplyImages(rp.images || []);
-                                                    }}
-                                                  >
-                                                    수정
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="board-text-action danger"
                                                     onClick={() =>
-                                                      handleDeleteReply(post, cmt.id, rp.id)
+                                                      setReplyOpenMap((prev) => ({
+                                                        ...prev,
+                                                        [rp.id]: !prev[rp.id]
+                                                      }))
                                                     }
                                                   >
-                                                    삭제
+                                                    <CornerDownRight size={12} />
+                                                    <span>
+                                                      답글{childCount > 0 ? ` (${childCount})` : ''}
+                                                    </span>
                                                   </button>
                                                 </div>
-                                              )}
+                                              </div>
                                             </div>
 
-                                            {isEditingThisReply ? (
-                                              <div className="board-inline-edit-box">
-                                                <div className="board-inline-edit-row">
+                                            {isNestedBoxOpen && (
+                                              <div className="board-reply-form-wrap">
+                                                <form
+                                                  className="board-reply-form"
+                                                  onSubmit={(e) => handleAddReply(post, rp.id, e)}
+                                                >
+                                                  <CornerDownRight
+                                                    size={15}
+                                                    className="board-reply-branch-icon"
+                                                  />
                                                   <input
                                                     type="text"
-                                                    value={editingReplyText}
+                                                    placeholder={`${rp.author_name}님의 답글에 답글 남기기...`}
+                                                    value={replyInputs[rp.id] || ''}
                                                     onChange={(e) =>
-                                                      setEditingReplyText(e.target.value)
+                                                      setReplyInputs((prev) => ({
+                                                        ...prev,
+                                                        [rp.id]: e.target.value
+                                                      }))
                                                     }
-                                                    onKeyDown={(e) => {
-                                                      if (e.key === 'Enter') {
-                                                        e.preventDefault();
-                                                        handleSaveEditReply(post, cmt.id, rp.id);
-                                                      }
-                                                    }}
                                                   />
                                                   <label
                                                     className="board-attach-icon-btn"
-                                                    title="이미지 추가"
+                                                    title="답글에 이미지 첨부"
                                                   >
-                                                    <ImageIcon size={15} />
+                                                    <ImageIcon size={16} />
                                                     <input
                                                       type="file"
                                                       accept="image/*"
                                                       multiple
                                                       hidden
-                                                      onChange={(e) => {
-                                                        compressImageFiles(
-                                                          e.target.files,
-                                                          (encoded) => {
-                                                            setEditingReplyImages((prev) =>
-                                                              [...prev, ...encoded].slice(0, 3)
-                                                            );
-                                                          }
-                                                        );
-                                                        e.target.value = '';
-                                                      }}
+                                                      onChange={(e) =>
+                                                        handleSelectReplyImages(rp.id, e)
+                                                      }
                                                     />
                                                   </label>
                                                   <button
-                                                    type="button"
-                                                    className="primary"
-                                                    onClick={() =>
-                                                      handleSaveEditReply(post, cmt.id, rp.id)
+                                                    type="submit"
+                                                    className="secondary"
+                                                    disabled={
+                                                      !String(replyInputs[rp.id] || '').trim() &&
+                                                      pendingNestedImgs.length === 0
                                                     }
                                                   >
-                                                    저장
+                                                    답글 등록
                                                   </button>
-                                                  <button
-                                                    type="button"
-                                                    className="secondary"
-                                                    onClick={() => setEditingReplyId(null)}
-                                                  >
-                                                    취소
-                                                  </button>
-                                                </div>
-                                                {editingReplyImages.length > 0 && (
-                                                  <div className="board-comment-preview-row">
-                                                    {editingReplyImages.map((src, idx) => (
+                                                </form>
+
+                                                {pendingNestedImgs.length > 0 && (
+                                                  <div className="board-comment-preview-row is-reply-indent">
+                                                    {pendingNestedImgs.map((src, idx) => (
                                                       <div key={idx} className="board-comment-thumb">
-                                                        <img src={src} alt="수정 첨부" />
+                                                        <img
+                                                          src={src}
+                                                          alt={`중첩 답글 첨부 미리보기 ${idx + 1}`}
+                                                        />
                                                         <button
                                                           type="button"
                                                           onClick={() =>
-                                                            setEditingReplyImages((prev) =>
-                                                              prev.filter((_, i) => i !== idx)
-                                                            )
+                                                            setReplyImagesMap((prev) => ({
+                                                              ...prev,
+                                                              [rp.id]: (prev[rp.id] || []).filter(
+                                                                (_, i) => i !== idx
+                                                              )
+                                                            }))
                                                           }
                                                         >
                                                           <X size={11} />
@@ -11203,37 +12181,18 @@ function ManagerBoardSection({
                                                   </div>
                                                 )}
                                               </div>
-                                            ) : (
-                                              <>
-                                                {rp.content && (
-                                                  <p className="board-comment-text">{rp.content}</p>
-                                                )}
-                                                {Array.isArray(rp.images) &&
-                                                  rp.images.length > 0 && (
-                                                    <div className="board-comment-media-row">
-                                                      {rp.images.map((imgSrc, idx) => (
-                                                        <button
-                                                          key={idx}
-                                                          type="button"
-                                                          className="board-comment-media-btn"
-                                                          onClick={() => setLightboxSrc(imgSrc)}
-                                                        >
-                                                          <img
-                                                            src={imgSrc}
-                                                            alt={`답글 첨부 이미지 ${idx + 1}`}
-                                                          />
-                                                        </button>
-                                                      ))}
-                                                    </div>
-                                                  )}
-                                              </>
                                             )}
+
+                                            {Array.isArray(rp.replies) &&
+                                              rp.replies.length > 0 &&
+                                              renderNestedReplies(rp.replies, depth + 1)}
                                           </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
+                                        );
+                                      })}
+                                    </div>
+                                  );
+                                  return renderNestedReplies(cmt.replies, 1);
+                                })()}
 
                                 {/* 답글 입력창 (이미지 첨부 가능) */}
                                 {isReplyBoxOpen && (
@@ -11318,7 +12277,7 @@ function ManagerBoardSection({
                           className="board-new-comment-form"
                           onSubmit={(e) => handleAddComment(post, e)}
                         >
-                          <BoardCircleAvatar name={currentUserName} size="small" />
+                          <BoardCircleAvatar name={currentUserName} role={currentUserRole} size="small" />
                           <input
                             type="text"
                             placeholder="댓글을 입력하세요..."
@@ -11478,6 +12437,8 @@ function ManagerBoardSection({
 
 function ManagerManagementSection({
   pageTitle = '담당자 관리',
+  siteConfig,
+  onSaveSettings,
   managers = [],
   participants = [],
   currentUserName = '담당자',
@@ -11516,30 +12477,108 @@ function ManagerManagementSection({
     }
   }, [managers, selectedManagerId]);
 
-  const isManagerLoggedIn = (mgr) => {
-    if (!mgr) return false;
-    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true) return true;
-    if (String(mgr.status || '').trim() === '로그인') return true;
-    if (mgr.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) return true;
+  const normalizeManagerName = (rawName = '') =>
+  String(rawName || '')
+    .replace(/^(선임\s*매니저|매니저)\s*/g, '')
+    .trim();
+
+const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
+  if (!supabaseClient || !user) return null;
+
+  const meta = user.user_metadata || {};
+  const displayName =
+    normalizeManagerName(meta.full_name || meta.name || '') ||
+    (user.email ? user.email.split('@')[0] : '매니저');
+  const roleVal = meta.role || '매니저';
+  const nowIso = new Date().toISOString();
+
+  // 1. user_id 또는 email 또는 이름으로 기존 매니저 조회
+  const { data: rows, error: selError } = await supabaseClient
+    .from('managers')
+    .select('*')
+    .limit(200);
+
+  if (selError) {
+    console.error('managers 조회 오류:', selError.message);
+    return null;
+  }
+
+  const matched = (rows || []).find((m) => {
+    if (m.user_id && String(m.user_id) === String(user.id)) return true;
     if (
-      mgr.email &&
-      currentUserEmail &&
-      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()
+      m.email &&
+      user.email &&
+      String(m.email).trim().toLowerCase() === String(user.email).trim().toLowerCase()
     ) {
       return true;
     }
-    const cleanMgrName = stripRolePrefix(mgr.name).trim();
-    const cleanUserName = stripRolePrefix(currentUserName).trim();
-    if (cleanMgrName && cleanUserName && cleanMgrName === cleanUserName) return true;
+    return normalizeManagerName(m.name) === displayName;
+  });
+
+  if (matched) {
+    const patchPayload = {
+      user_id: user.id,
+      email: user.email || matched.email || null,
+      is_logged_in: Boolean(isLoggedIn),
+      last_seen_at: nowIso
+    };
+    if (!matched.name && displayName) patchPayload.name = displayName;
+
+    const { data: updated, error: updError } = await supabaseClient
+      .from('managers')
+      .update(patchPayload)
+      .eq('id', matched.id)
+      .select()
+      .single();
+
+    if (!updError && updated) return updated;
+    return { ...matched, ...patchPayload };
+  }
+
+  if (!isLoggedIn) return null;
+
+  const { data: inserted, error: insError } = await supabaseClient
+    .from('managers')
+    .insert({
+      name: displayName,
+      role: roleVal,
+      memo: '',
+      phone: '',
+      is_active: true,
+      user_id: user.id,
+      email: user.email || null,
+      is_logged_in: true,
+      last_seen_at: nowIso
+    })
+    .select()
+    .single();
+
+  if (insError) {
+    console.error('managers 자동 등록 오류:', insError.message);
+    return null;
+  }
+  return inserted;
+};
+
+  const isManagerLoggedIn = (mgr) => {
+    if (!mgr) return false;
+    if (typeof mgr.is_logged_in === 'boolean') return mgr.is_logged_in;
+    if (typeof mgr.logged_in === 'boolean') return mgr.logged_in;
+    if (typeof mgr.online === 'boolean') return mgr.online;
+    const st = String(mgr.status || '').trim();
+    if (st === '로그인') return true;
+    if (st === '로그아웃' || st === '오프라인') return false;
     return false;
   };
 
   const getAssignedParticipants = (mgr) => {
-    const cleanMgrName = stripRolePrefix(mgr?.name).trim();
+    const cleanMgrName = stripRolePrefix(mgr?.name).replace(/\s+/g, '').trim();
     if (!cleanMgrName) return [];
     return (participants || []).filter((p) => {
       const pMeta = parseParticipantMeta(p);
-      const pMgr = stripRolePrefix(p?.manager || pMeta?.manager || p?.assigned_manager || '').trim();
+      const rawAssigned =
+        p?.manager || pMeta?.manager || p?.assigned_manager || p?.담당자 || '';
+      const pMgr = stripRolePrefix(rawAssigned).replace(/\s+/g, '').trim();
       return Boolean(pMgr && pMgr === cleanMgrName);
     });
   };
@@ -11731,7 +12770,16 @@ function ManagerManagementSection({
       <div className="page-heading">
         <div>
           <p className="eyebrow">DATA MANAGEMENT</p>
-          <h1>{pageTitle}</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>{pageTitle}</h1>
+            <PageHelpBadge
+              helpKey="managers"
+              title="담당자 관리"
+              defaultText="담당자별 역할(선임 매니저·매니저), 담당 참여자 현황 및 로그인 상태를 확인하고 오른쪽 상세 패널에서 담당 내역을 관리합니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             담당자별 역할·담당 인원·로그인 상태를 확인하고 오른쪽 상세보기에서 담당 내역을 관리합니다.
           </p>
@@ -11744,10 +12792,6 @@ function ManagerManagementSection({
             onClick={() => onToggleBatchSort?.()}
           >
             <ArrowUpDown size={16} /> 열 일괄 정렬
-          </button>
-
-          <button type="button" className="primary" onClick={onOpenNew}>
-            <Plus size={17} /> 담당자 등록
           </button>
 
           {selectedIds.length > 0 && (
@@ -12189,6 +13233,8 @@ function ManagerManagementSection({
 
 function FollowupManagementSection({
   pageTitle,
+  siteConfig,
+  onSaveSettings,
   rows = [],
   allFollowups = [],
   allParticipants = [],
@@ -12215,10 +13261,11 @@ function FollowupManagementSection({
   const [programFilter, setProgramFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 8;
+  const PAGE_SIZE = 7;
 
   const [activeRecordId, setActiveRecordId] = useState(null);
   const [detailDraft, setDetailDraft] = useState(null);
+  const [hasInitializedFirstDetail, setHasInitializedFirstDetail] = useState(false);
   const noteTimerRef = useRef(null);
 
   useEffect(() => {
@@ -12523,7 +13570,37 @@ function FollowupManagementSection({
     return sortedFollowupRows.slice(startIdx, startIdx + PAGE_SIZE);
   }, [sortedFollowupRows, safeCurrentPage]);
 
+  useEffect(() => {
+    if (hasInitializedFirstDetail) return;
+    if (paginatedRows.length > 0 && !detailDraft) {
+      const firstRow = paginatedRows[0];
+      const meta = parseFollowupRecord(firstRow);
+      const pName = resolveName(firstRow);
+      const cohortVal = resolveCohort(firstRow, meta);
+      const typeVal = resolveType(firstRow, meta);
+      const progList = resolvePrograms(firstRow, meta);
+      const latestVal = meta.latest_date || '';
+      setActiveRecordId(firstRow.id);
+      setDetailDraft({
+        id: firstRow.id,
+        participant_name: pName,
+        cohort: cohortVal,
+        program_type: typeVal,
+        programs: progList,
+        completedCount: meta.completedCount,
+        latest_date: latestVal,
+        next_due_date: latestVal ? addOneMonthDate(latestVal) : '',
+        round1_date: meta.round1_date || '',
+        round2_date: meta.round2_date || '',
+        round3_date: meta.round3_date || '',
+        note: meta.note || ''
+      });
+      setHasInitializedFirstDetail(true);
+    }
+  }, [paginatedRows, detailDraft, hasInitializedFirstDetail]);
+
   const handleOpenDetail = (row) => {
+    setHasInitializedFirstDetail(true);
     if (noteTimerRef.current) clearTimeout(noteTimerRef.current);
     if (activeRecordId === row.id && detailDraft) {
       setActiveRecordId(null);
@@ -12645,7 +13722,16 @@ function FollowupManagementSection({
       <div className="page-heading compact-heading">
         <div>
           <p className="eyebrow">FOLLOW-UP MANAGEMENT</p>
-          <h1>{pageTitle || '사후관리'}</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>{pageTitle || '사후관리'}</h1>
+            <PageHelpBadge
+              helpKey="followups"
+              title="사후관리"
+              defaultText="수료 및 장기수료 참여자 기준 사후관리 진행현황, 완료율 및 필요 인원을 확인하고 차수별 일자와 메모를 관리합니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+            />
+          </div>
           <p className="muted">
             [수료] 및 [장기수료] 참여자 기준 사후관리 진행현황, 완료율 및 필요 인원을 확인하고 관리합니다.
           </p>
@@ -12899,7 +13985,7 @@ function FollowupManagementSection({
             <table className="grid-lined-table fu-main-table" style={{ textAlign: 'center', width: '100%' }}>
               <thead>
                 <tr>
-                  <th style={{ width: '36px', textAlign: 'center', verticalAlign: 'middle' }}>
+                  <th style={{ width: '34px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
                     <input
                       type="checkbox"
                       aria-label="전체 선택"
@@ -12910,22 +13996,21 @@ function FollowupManagementSection({
                       onChange={() => onToggleSelectAllRows?.(paginatedRows)}
                     />
                   </th>
-                  <th style={{ width: '48px', textAlign: 'center', verticalAlign: 'middle' }}>순번</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>이름</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>기수</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>유형</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>연계 프로그램</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>사후관리 횟수</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>완료율</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>최근 작성일</th>
-                  <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>다음 예정일</th>
-                  <th style={{ width: '64px', textAlign: 'center', verticalAlign: 'middle' }}>상세</th>
+                  <th style={{ width: '54px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>순번</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>이름</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>기수</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>유형</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>연계 프로그램</th>
+                  <th style={{ width: '165px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>사후관리 현황</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>최근 작성일</th>
+                  <th style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>다음 예정일</th>
+                  <th style={{ width: '60px', textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>상세</th>
                 </tr>
               </thead>
               <tbody>
                 {paginatedRows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="empty">
+                    <td colSpan={10} className="empty">
                       조건에 일치하는 [수료] 및 [장기수료] 참여자가 없습니다.
                     </td>
                   </tr>
@@ -12971,7 +14056,9 @@ function FollowupManagementSection({
                             verticalAlign: 'middle',
                             color: '#64748b',
                             fontWeight: 600,
-                            fontVariantNumeric: 'tabular-nums'
+                            fontVariantNumeric: 'tabular-nums',
+                            whiteSpace: 'nowrap',
+                            wordBreak: 'keep-all'
                           }}
                         >
                           {rowNum}
@@ -13056,13 +14143,31 @@ function FollowupManagementSection({
                             )}
                           </div>
                         </td>
-                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <b>{meta.completedCount} / 3회</b>
-                        </td>
-                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
-                          <span className={`fu-rate-pill count-${meta.completedCount}`}>
-                            {meta.progressPercent}%
-                          </span>
+                        <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', paddingInline: '8px' }}>
+                          <div className="fu-status-bar-cell" style={{ minWidth: '132px', maxWidth: '160px', margin: '0 auto' }}>
+                            <div className="fu-status-bar-top">
+                              <span className="fu-status-count-text" style={{ fontSize: '12px' }}>
+                                {meta.completedCount}/3회
+                              </span>
+                              <span className="fu-status-pct-text" style={{ fontSize: '12px' }}>
+                                {meta.progressPercent}%
+                              </span>
+                            </div>
+                            <div className="fu-status-mini-track" style={{ height: '6px' }}>
+                              <div
+                                className={`fu-status-mini-fill ${
+                                  meta.completedCount === 0
+                                    ? 'bar-none'
+                                    : meta.completedCount === 1
+                                    ? 'bar-start'
+                                    : meta.completedCount === 2
+                                    ? 'bar-mid'
+                                    : 'bar-full'
+                                }`}
+                                style={{ width: `${meta.progressPercent}%` }}
+                              />
+                            </div>
+                          </div>
                         </td>
                         <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', fontSize: '13.5px' }}>
                           {formatSlashYMD(meta.latest_date)}
