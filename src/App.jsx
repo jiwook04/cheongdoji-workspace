@@ -11149,7 +11149,10 @@ useEffect(() => {
       setPosts((prev) =>
         prev.map((p) =>
           p.id === post.id
-            ? { ...normalized, images: normalized.images.length > 0 ? normalized.images : p.images }
+            ? {
+                ...normalized,
+                images: normalized.images?.length > 0 ? normalized.images : p.images || []
+              }
             : p
         )
       );
