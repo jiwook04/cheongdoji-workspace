@@ -10702,45 +10702,74 @@ function ManagerBoardSection({
     setPosts(normalized);
   };
 
-  const fetchPosts = async () => {
-    if (!supabase) {
-      setUseLocalFallback(true);
-      setPosts(loadLocalPosts());
-      return;
-    }
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('manager_board_posts')
-      .select('*')
-      .order('created_at', { ascending: false });
+const BOARD_TABLE = 'manager_board_posts';
 
-    if (error) {
-      setUseLocalFallback(true);
-      setPosts(loadLocalPosts());
-    } else {
-      setUseLocalFallback(false);
-      setPosts((data || []).map(normalizeBoardPost));
-    }
-    setLoading(false);
+const fetchPosts = async () => {
+  if (!supabase) {
+    setUseLocalFallback(true);
+    setPosts(loadLocalPosts().map(normalizeBoardPost));
+    return;
+  }
+  setLoading(true);
+  const { data, error } = await supabase
+    .from(BOARD_TABLE)
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    setUseLocalFallback(true);
+    setPosts(loadLocalPosts().map(normalizeBoardPost));
+  } else {
+    setUseLocalFallback(false);
+    setPosts((data || []).map(normalizeBoardPost));
+  }
+  setLoading(false);
+};
+
+useEffect(() => {
+  fetchPosts();
+  if (!supabase) return;
+
+  const channel = supabase
+    .channel('realtime-manager-board-posts')
+    .on(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: BOARD_TABLE },
+      (payload) => {
+        if (!payload.new) return;
+        const incoming = normalizeBoardPost(payload.new);
+        setPosts((prev) => {
+          if (prev.some((p) => p.id === incoming.id)) {
+            return prev.map((p) => (p.id === incoming.id ? incoming : p));
+          }
+          return [incoming, ...prev];
+        });
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: BOARD_TABLE },
+      (payload) => {
+        if (!payload.new) return;
+        const updated = normalizeBoardPost(payload.new);
+        setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: BOARD_TABLE },
+      (payload) => {
+        const deletedId = payload.old?.id;
+        if (!deletedId) return;
+        setPosts((prev) => prev.filter((p) => p.id !== deletedId));
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
   };
-
-  useEffect(() => {
-    fetchPosts();
-
-    if (!supabase) return;
-    const channel = supabase
-      .channel('public-manager-board')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'manager_board_posts' },
-        () => fetchPosts()
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [supabase]);
+}, [supabase]);
 
   const compressImageFiles = (fileList, callback) => {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
