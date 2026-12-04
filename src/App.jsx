@@ -966,6 +966,7 @@ function App() {
   const [page, setPage] = useState('dashboard');
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [managerPresence, setManagerPresence] = useState({}); 
 
   const cleanMgrLabel = (raw = '') =>
     String(raw || '')
