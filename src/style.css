@@ -7387,3 +7387,114 @@ tbody tr:hover .fu-name-hover-item {
   object-fit: cover;
   display: block;
 }
+/* style.css 내 사이드바 하단 동그란 프로필 */
+.sidebar-circle-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #e0f2fe 0%, #dbeafe 100%);
+  border: 1.5px solid #bfdbfe;
+  color: #3b6998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.board-circle-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.board-circle-avatar.small {
+  width: 28px;
+  height: 28px;
+}
+
+.board-circle-avatar.tiny {
+  width: 22px;
+  height: 22px;
+}
+.pm-kpi-card.tone-yellow {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #f8dfa0;
+  color: #b45309;
+}
+.pm-kpi-card.tone-yellow .pm-kpi-icon {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+/* 사후관리 완료율 톤 통일 (연계율 / 수목오후반 / 전체 담당자) */
+.linkage-rate-card.tone-followup-done,
+.pm-kpi-card.tone-followup-done {
+  background: linear-gradient(135deg, #f2fbf6 0%, #e3f6ec 100%);
+  border-color: #bfe8d1;
+  color: #15803d;
+}
+
+.linkage-rate-card.tone-followup-done .linkage-rate-number {
+  color: #15803d;
+}
+
+/* 사후관리 필요 인원 톤 통일 (수료 완료 / 미완료) */
+.pm-kpi-card.tone-followup-need,
+.linkage-mini-status-card.tone-uncompleted {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #f8dfa0;
+  color: #b45309;
+}
+
+/* 전체 참여자 톤 통일 (서류 미제출) */
+.linkage-mini-status-card.tone-doc-pending {
+  background: linear-gradient(135deg, #fff5f5 0%, #fee8e8 100%);
+  border-color: #f9caca;
+  color: #b91c1c;
+}
+/* [사후관리] 사후관리 완료율(.fu-rate-card)과 동일한 하늘색~파란색 그라데이션 통일 */
+.fu-rate-card,
+.linkage-rate-card,
+.pm-kpi-card.tone-wed-pm {
+  background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 55%, #eff6ff 100%) !important;
+  border-color: #93c5fd !important;
+  color: #1e40af !important;
+}
+
+.pm-kpi-card.tone-wed-pm:hover {
+  border-color: #60a5fa !important;
+  box-shadow: 0 10px 22px rgba(30, 64, 175, 0.12) !important;
+}
+
+.pm-kpi-card.tone-wed-pm .pm-kpi-icon,
+.linkage-rate-card .linkage-rate-icon {
+  background: #ffffff !important;
+  border: 1px solid #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+
+/* [사후연계] 연계율 글자색 및 원형 그래프 색깔 통일 */
+.linkage-rate-card .linkage-rate-head h3,
+.linkage-rate-card .linkage-rate-head p,
+.linkage-rate-card .linkage-rate-number,
+.linkage-rate-card .linkage-rate-number small,
+.linkage-rate-card .linkage-rate-sub,
+.linkage-rate-card .linkage-rate-chart-label {
+  color: #1e40af !important;
+}
+
+.linkage-rate-card svg circle.linkage-donut-track,
+.linkage-rate-card svg circle:first-of-type {
+  stroke: rgba(29, 78, 216, 0.18) !important;
+}
+
+.linkage-rate-card svg circle.linkage-donut-progress,
+.linkage-rate-card svg circle:last-of-type {
+  stroke: #2563eb !important;
+}

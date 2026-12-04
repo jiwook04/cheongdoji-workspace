@@ -739,7 +739,7 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
                 </label>
 
                 <label>
-                  비밀번호
+                  비밀번호 (6자리 이상)
                   <input
                     type="password"
                     placeholder="비밀번호 입력"
@@ -750,7 +750,7 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
                 </label>
 
                 <label>
-                  비밀번호 확인
+                  비밀번호 확인 (6자리 이상)
                   <input
                     type="password"
                     placeholder="비밀번호 한 번 더 입력"

@@ -3024,15 +3024,15 @@ const allParticipantsRes = await supabase
         <div className="sidebar-bottom">
           <div className="user-chip">
   <div className="sidebar-circle-avatar" aria-hidden="true">
-    <svg viewBox="0 0 64 64" width="100%" height="100%" fill="none">
-      <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
-      <path
-        d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
-        fill="currentColor"
-        fillOpacity="0.9"
-      />
-    </svg>
-  </div>
+  <svg viewBox="0 0 64 64" width="100%" height="100%" fill="none">
+    <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
+    <path
+      d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
+      fill="currentColor"
+      fillOpacity="0.9"
+    />
+  </svg>
+</div>
   <div className="user-info">
     <b>{currentUserName}</b>
     <small>{currentUserRole}</small>
@@ -7955,8 +7955,8 @@ function LinkageManagementSection({
 
       {/* 상단 현황 대시보드: 좌측 1/4 연계율(하늘색) | 중앙 1/4 위(서류 미제출) / 아래(미완료) | 우측 1/2 연계 프로그램 현황 5칸 */}
       <div className="linkage-overview-grid">
-        {/* 1. 좌측 1/4: 연계율 (하늘색 그라데이션 카드 + 사슬 아이콘 + 도넛 그래프) */}
-        <div className="linkage-rate-card">
+        {/* 1. 좌측 1/4: 연계율 (사후관리 완료율과 동일 컬러 적용) */}
+        <div className="linkage-rate-card tone-followup-done">
           <div className="linkage-rate-head">
             <span className="linkage-rate-icon">
               <Link2 size={21} />
@@ -7968,7 +7968,7 @@ function LinkageManagementSection({
           </div>
           <div className="linkage-rate-body">
             <div className="linkage-rate-numbers">
-              <strong className="linkage-rate-number">
+              <strong className="linkage-rate-number" style={{ color: '#15803d' }}>
                 {summaryStats.linkageRate}
                 <small>%</small>
               </strong>
@@ -7977,36 +7977,38 @@ function LinkageManagementSection({
               </span>
             </div>
             <div className="linkage-rate-chart" aria-label={`연계율 ${summaryStats.linkageRate}% 그래프`}>
-              {(() => {
-                const clampedRate = Math.max(0, Math.min(100, summaryStats.linkageRate));
-                const r = 34;
-                const c = 2 * Math.PI * r;
-                const dash = (clampedRate / 100) * c;
-                return (
-                  <svg viewBox="0 0 92 92" width="92" height="92">
-                    <circle
-                      cx="46"
-                      cy="46"
-                      r={r}
-                      fill="none"
-                      stroke="rgba(2, 132, 199, 0.18)"
-                      strokeWidth="11"
-                    />
-                    <circle
-                      cx="46"
-                      cy="46"
-                      r={r}
-                      fill="none"
-                      stroke="#0284c7"
-                      strokeWidth="11"
-                      strokeLinecap="butt"
-                      strokeDasharray={`${dash} ${c}`}
-                      transform="rotate(-90 46 46)"
-                    />
-                  </svg>
-                );
-              })()}
-            </div>
+  {(() => {
+    const clampedRate = Math.max(0, Math.min(100, summaryStats.linkageRate));
+    const r = 34;
+    const c = 2 * Math.PI * r;
+    const dash = (clampedRate / 100) * c;
+    return (
+      <svg viewBox="0 0 92 92" width="92" height="92" className="linkage-donut-svg">
+        <circle
+          className="linkage-donut-track"
+          cx="46"
+          cy="46"
+          r={r}
+          fill="none"
+          stroke="#dcfce7"
+          strokeWidth="11"
+        />
+        <circle
+          className="linkage-donut-progress"
+          cx="46"
+          cy="46"
+          r={r}
+          fill="none"
+          stroke="#16a34a"
+          strokeWidth="11"
+          strokeLinecap="butt"
+          strokeDasharray={`${dash} ${c}`}
+          transform="rotate(-90 46 46)"
+        />
+      </svg>
+    );
+  })()}
+</div>
           </div>
         </div>
 
@@ -9100,7 +9102,7 @@ function ParticipantManagementSection({
 
 {/* 1. 상단 4칸 KPI 카드 */}
       <div className="pm-kpi-grid">
-        <div className="pm-kpi-card tone-blue">
+        <div className="pm-kpi-card tone-wed-pm">
           <div className="pm-kpi-head" style={{ justifyContent: 'space-between', width: '100%' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
               <span className="pm-kpi-icon">
@@ -9184,7 +9186,7 @@ function ParticipantManagementSection({
           </div>
         </div>
 
-        <div className="pm-kpi-card tone-yellow">
+        <div className="pm-kpi-card tone-followup-need">
           <div className="pm-kpi-head">
             <span className="pm-kpi-icon">
               <Award size={19} />
@@ -10506,7 +10508,7 @@ function BoardCircleAvatar({ name = '매니저', role = '', size = 'md', photoUr
       className={`board-circle-avatar ${sizeClass}`}
       style={{
         backgroundColor: tone.bg,
-        borderColor: tone.border,
+        border: 'none',
         overflow: 'hidden',
         padding: 0
       }}
@@ -10520,11 +10522,11 @@ function BoardCircleAvatar({ name = '매니저', role = '', size = 'md', photoUr
         xmlns="http://www.w3.org/2000/svg"
       >
         <circle cx="18" cy="18" r="18" fill={tone.bg} />
-        <circle cx="18" cy="13.5" r="5.8" fill={tone.color} fillOpacity="0.88" />
+        <circle cx="18" cy="12.5" r="5.8" fill={tone.color} fillOpacity="0.7" />
         <path
-          d="M6.8 33.2C8.1 27.4 12.6 23.8 18 23.8C23.4 23.8 27.9 27.4 29.2 33.2"
+          d="M4.5 36C6.2 27.2 11.4 22.5 18 22.5C24.6 22.5 29.8 27.2 31.5 36H4.5Z"
           fill={tone.color}
-          fillOpacity="0.88"
+          fillOpacity="0.7"
         />
       </svg>
     </span>
