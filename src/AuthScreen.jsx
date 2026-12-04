@@ -1,5 +1,19 @@
-import React, { useState } from 'react';
-import { LogIn, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  LogIn,
+  UserPlus,
+  AlertCircle,
+  CheckCircle2,
+  X,
+  Lock,
+  RefreshCw,
+  Image as ImageIcon,
+  Camera,
+  Trash2
+} from 'lucide-react';
+
+const LOGIN_ICON_STORAGE_KEY = 'cheongdoji_login_logo_img_v1';
+const LOGIN_BG_STORAGE_KEY = 'cheongdoji_login_bg_img_v1';
 
 export const nameToAuthEmail = (rawName) => {
   const clean = String(rawName || '').trim().replace(/\s+/g, '');
@@ -9,253 +23,766 @@ export const nameToAuthEmail = (rawName) => {
   return `u_${encoded}@cheongdoji.local`;
 };
 
-export default function AuthScreen({ supabase, brandTitle = '청도지 WORKSPACE' }) {
-  const [mode, setMode] = useState('login');
-  const [name, setName] = useState('');
-  const [password, setPassword] = useState('');
-  const [passwordConfirm, setPasswordConfirm] = useState('');
-  const [role, setRole] = useState('매니저');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+const stripRolePrefix = (rawName) =>
+  String(rawName || '')
+    .replace(/^\[(선임\s*매니저|매니저)\]\s*/g, '')
+    .replace(/^(선임\s*매니저|매니저)\s+/g, '')
+    .trim();
 
-  const resetMessages = () => {
-    setError('');
-    setNotice('');
-  };
+function FullCircleProfileIcon() {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      width="100%"
+      height="100%"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
+      <path
+        d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
+        fill="currentColor"
+        fillOpacity="0.9"
+      />
+    </svg>
+  );
+}
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    resetMessages();
-
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('아이디(본인 이름)를 입력해 주세요.');
+// 이미지 압축 후 DataURL 변환
+const readAndCompressImage = (file, maxSide = 1600, quality = 0.85) =>
+  new Promise((resolve) => {
+    if (!file || !file.type.startsWith('image/')) {
+      resolve('');
       return;
     }
-    if (password.length < 6) {
-      setError('비밀번호는 6자리 이상 입력해 주세요.');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale =
+          Math.max(img.width, img.height) > maxSide
+            ? maxSide / Math.max(img.width, img.height)
+            : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve(String(reader.result || ''));
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+
+export default function AuthScreen({ supabase, brandTitle = '전북청년도전지원사업단' }) {
+  const [managers, setManagers] = useState([]);
+  const [loadingManagers, setLoadingManagers] = useState(true);
+
+  const [selectedManager, setSelectedManager] = useState(null);
+  const [password, setPassword] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [modalError, setModalError] = useState('');
+
+  const [signupModalOpen, setSignupModalOpen] = useState(false);
+  const [signupName, setSignupName] = useState('');
+  const [signupRole, setSignupRole] = useState('매니저');
+  const [signupPassword, setSignupPassword] = useState('');
+  const [signupPasswordConfirm, setSignupPasswordConfirm] = useState('');
+  const [signupError, setSignupError] = useState('');
+  const [signupNotice, setSignupNotice] = useState('');
+
+  // 좌상단 아이콘 클릭 시 여는 커스텀 첨부 메뉴/모달 상태
+  const [visualPickerOpen, setVisualPickerOpen] = useState(false);
+  const [customLogoImg, setCustomLogoImg] = useState(() => {
+    try {
+      return localStorage.getItem(LOGIN_ICON_STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  });
+  const [customBgImg, setCustomBgImg] = useState(() => {
+    try {
+      return localStorage.getItem(LOGIN_BG_STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  });
+
+  const logoFileInputRef = useRef(null);
+  const bgFileInputRef = useRef(null);
+
+  const handleLogoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const encoded = await readAndCompressImage(file, 320, 0.9);
+    if (!encoded) return;
+    setCustomLogoImg(encoded);
+    try {
+      localStorage.setItem(LOGIN_ICON_STORAGE_KEY, encoded);
+    } catch (_) {}
+  };
+
+  const handleBgFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const encoded = await readAndCompressImage(file, 1600, 0.82);
+    if (!encoded) return;
+    setCustomBgImg(encoded);
+    try {
+      localStorage.setItem(LOGIN_BG_STORAGE_KEY, encoded);
+    } catch (_) {}
+  };
+
+  const handleResetLogoImg = () => {
+    setCustomLogoImg('');
+    try {
+      localStorage.removeItem(LOGIN_ICON_STORAGE_KEY);
+    } catch (_) {}
+  };
+
+  const handleResetBgImg = () => {
+    setCustomBgImg('');
+    try {
+      localStorage.removeItem(LOGIN_BG_STORAGE_KEY);
+    } catch (_) {}
+  };
+
+  const fetchManagers = async () => {
+    if (!supabase) {
+      setLoadingManagers(false);
+      return;
+    }
+    setLoadingManagers(true);
+    const { data, error } = await supabase
+      .from('managers')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (!error && Array.isArray(data)) {
+      setManagers(data);
+    }
+    setLoadingManagers(false);
+  };
+
+  useEffect(() => {
+    fetchManagers();
+
+    if (!supabase) return;
+    const channel = supabase
+      .channel('auth-screen-managers-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'managers' },
+        () => {
+          fetchManagers();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase]);
+
+  const sortedManagers = useMemo(() => {
+    return [...managers].sort((a, b) => {
+      const roleA = String(a.role || '').replace(/\s+/g, '') === '선임매니저' ? 0 : 1;
+      const roleB = String(b.role || '').replace(/\s+/g, '') === '선임매니저' ? 0 : 1;
+      if (roleA !== roleB) return roleA - roleB;
+      return stripRolePrefix(a.name).localeCompare(stripRolePrefix(b.name), 'ko');
+    });
+  }, [managers]);
+
+  const checkIsOnline = (mgr) => {
+    if (!mgr) return false;
+    if (mgr.is_logged_in === true || mgr.online === true) {
+      if (mgr.last_seen_at) {
+        const diffMs = Date.now() - new Date(mgr.last_seen_at).getTime();
+        if (!Number.isNaN(diffMs) && diffMs > 5 * 60 * 1000) return false;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const handleSelectProfile = (mgr) => {
+    setSelectedManager(mgr);
+    setPassword('');
+    setModalError('');
+  };
+
+  const handleCloseLoginModal = () => {
+    if (authLoading) return;
+    setSelectedManager(null);
+    setPassword('');
+    setModalError('');
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (visualPickerOpen) setVisualPickerOpen(false);
+        if (selectedManager && !authLoading) handleCloseLoginModal();
+        if (signupModalOpen && !authLoading) setSignupModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visualPickerOpen, selectedManager, signupModalOpen, authLoading]);
+
+  const handleProfileLoginSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedManager || !supabase) return;
+
+    if (!password) {
+      setModalError('비밀번호를 입력해 주세요.');
+      return;
+    }
+
+    const cleanName = stripRolePrefix(selectedManager.name);
+    const loginEmail =
+      selectedManager.email && String(selectedManager.email).trim()
+        ? String(selectedManager.email).trim()
+        : nameToAuthEmail(cleanName);
+
+    setModalError('');
+    setAuthLoading(true);
+
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: loginEmail,
+        password
+      });
+
+      if (signInError) {
+        if (/Invalid login credentials/i.test(signInError.message)) {
+          setModalError('비밀번호가 일치하지 않습니다. 다시 확인해 주세요.');
+        } else {
+          setModalError(signInError.message);
+        }
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault();
+    setSignupError('');
+    setSignupNotice('');
+
+    const trimmedName = signupName.trim();
+    if (!trimmedName) {
+      setSignupError('담당자 이름(아이디)을 입력해 주세요.');
+      return;
+    }
+    if (!signupPassword) {
+      setSignupError('비밀번호를 입력해 주세요.');
+      return;
+    }
+    if (signupPassword !== signupPasswordConfirm) {
+      setSignupError('비밀번호 확인이 일치하지 않습니다.');
       return;
     }
 
     const email = nameToAuthEmail(trimmedName);
-    setLoading(true);
+    setAuthLoading(true);
 
     try {
-      if (mode === 'login') {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email,
-          password
-        });
-        if (signInError) {
-          if (/Invalid login credentials/i.test(signInError.message)) {
-            setError('등록되지 않은 이름이거나 비밀번호가 일치하지 않습니다.');
-          } else {
-            setError(signInError.message);
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password: signupPassword,
+        options: {
+          data: {
+            full_name: trimmedName,
+            role: signupRole
           }
         }
-      } else {
-        if (password !== passwordConfirm) {
-          setError('비밀번호 확인이 일치하지 않습니다.');
-          setLoading(false);
-          return;
-        }
+      });
 
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: trimmedName,
-              role
-            }
-          }
-        });
-
-        if (signUpError) {
-          if (/already registered/i.test(signUpError.message)) {
-            setError('이미 등록된 이름입니다. 로그인 화면에서 접속해 주세요.');
-          } else {
-            setError(signUpError.message);
-          }
+      if (signUpError) {
+        if (/already registered/i.test(signUpError.message)) {
+          setSignupError('이미 등록된 담당자 이름입니다. 프로필을 선택하여 로그인해 주세요.');
         } else {
-          // managers 테이블에 자동 등록(이미 있으면 연결)
-          const createdUserId = data?.user?.id || null;
-          const { data: existingManagers } = await supabase
-            .from('managers')
-            .select('id, name, email, user_id');
-
-          const matched = (existingManagers || []).find(
-            (m) =>
-              (createdUserId && m.user_id === createdUserId) ||
-              (m.email && m.email.toLowerCase() === email.toLowerCase()) ||
-              String(m.name || '').trim() === trimmedName
-          );
-
-          if (matched) {
-            await supabase
-              .from('managers')
-              .update({
-                user_id: createdUserId || matched.user_id,
-                email,
-                role
-              })
-              .eq('id', matched.id);
-          } else {
-            await supabase.from('managers').insert({
-              name: trimmedName,
-              role,
-              memo: '',
-              phone: '',
-              is_active: true,
-              user_id: createdUserId,
-              email,
-              is_logged_in: Boolean(data?.session),
-              last_seen_at: data?.session ? new Date().toISOString() : null
-            });
-          }
-
-          if (data?.session) {
-            setNotice(`${trimmedName}님, 회원가입 및 담당자 등록이 완료되었습니다.`);
-          } else {
-            setNotice(`${trimmedName}님, 회원가입 및 담당자 등록이 완료되었습니다. 로그인해 주세요.`);
-            setMode('login');
-            setPassword('');
-            setPasswordConfirm('');
-          }
+          setSignupError(signUpError.message);
         }
+        return;
+      }
+
+      const createdUserId = data?.user?.id || null;
+      const { data: existingManagers } = await supabase
+        .from('managers')
+        .select('id, name, email, user_id');
+
+      const matched = (existingManagers || []).find(
+        (m) =>
+          (createdUserId && m.user_id === createdUserId) ||
+          (m.email && m.email.toLowerCase() === email.toLowerCase()) ||
+          stripRolePrefix(m.name) === trimmedName
+      );
+
+      if (matched) {
+        await supabase
+          .from('managers')
+          .update({
+            user_id: createdUserId || matched.user_id,
+            email,
+            role: signupRole
+          })
+          .eq('id', matched.id);
+      } else {
+        await supabase.from('managers').insert({
+          name: trimmedName,
+          role: signupRole,
+          memo: '',
+          phone: '',
+          is_active: true,
+          user_id: createdUserId,
+          email,
+          is_logged_in: Boolean(data?.session),
+          last_seen_at: data?.session ? new Date().toISOString() : null
+        });
+      }
+
+      await fetchManagers();
+
+      if (!data?.session) {
+        setSignupNotice(`${trimmedName} 담당자 계정이 등록되었습니다. 프로필을 선택해 로그인해 주세요.`);
+        setSignupPassword('');
+        setSignupPasswordConfirm('');
       }
     } finally {
-      setLoading(false);
+      setAuthLoading(false);
     }
   };
 
+  const pageStyle = customBgImg
+    ? {
+        backgroundImage: `linear-gradient(rgba(255, 255, 255, 0.72), rgba(248, 250, 252, 0.78)), url("${customBgImg}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundRepeat: 'no-repeat'
+      }
+    : undefined;
+
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="brand-mark">청</div>
-        <p className="eyebrow">TEAM WORKSPACE ACCESS</p>
-        <h1>{brandTitle}</h1>
-        <p className="muted">
-          {mode === 'login'
-            ? '등록된 본인 이름(아이디)과 비밀번호로 로그인하세요.'
-            : '워크스페이스에서 사용할 이름(아이디)과 비밀번호를 등록합니다.'}
-        </p>
+    <div className="profile-auth-page" style={pageStyle}>
+      {!customBgImg && (
+        <>
+          <div className="profile-auth-bg-glow glow-top-left" aria-hidden="true" />
+          <div className="profile-auth-bg-glow glow-bottom-right" aria-hidden="true" />
+        </>
+      )}
 
-        {error && (
-          <div className="alert" style={{ marginTop: '14px', textAlign: 'left' }}>
-            <AlertCircle size={16} />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {notice && (
-          <div className="auth-notice">
-            <CheckCircle2 size={16} />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="auth-form">
-          <label>
-            아이디 (본인 이름)
-            <input
-              type="text"
-              placeholder="예: 홍길동"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="username"
-              required
-            />
-          </label>
-
-          {mode === 'signup' && (
-            <label>
-              직책 구분
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="매니저">매니저</option>
-                <option value="선임 매니저">선임 매니저</option>
-              </select>
-            </label>
-          )}
-
-          <label>
-            비밀번호 (6자리 이상)
-            <input
-              type="password"
-              placeholder="비밀번호 입력"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              required
-            />
-          </label>
-
-          {mode === 'signup' && (
-            <label>
-              비밀번호 확인
-              <input
-                type="password"
-                placeholder="비밀번호 한 번 더 입력"
-                value={passwordConfirm}
-                onChange={(e) => setPasswordConfirm(e.target.value)}
-                autoComplete="new-password"
-                required
+      <header className="profile-auth-topbar">
+        <div className="profile-auth-brand">
+          <button
+            type="button"
+            className="profile-auth-logo-btn"
+            onClick={() => setVisualPickerOpen((prev) => !prev)}
+            title="클릭하여 로고 이미지 및 로그인 배경화면 첨부"
+            aria-label="로고 이미지 및 로그인 배경화면 설정"
+          >
+            {customLogoImg ? (
+              <img
+                src={customLogoImg}
+                alt="전북청년도전지원사업단 로고"
+                className="profile-auth-logo-img"
               />
-            </label>
-          )}
-
-          <button type="submit" className="primary auth-submit-btn" disabled={loading}>
-            {mode === 'login' ? (
-              <>
-                <LogIn size={17} />
-                <span>{loading ? '로그인 중...' : '로그인'}</span>
-              </>
             ) : (
-              <>
-                <UserPlus size={17} />
-                <span>{loading ? '가입 처리 중...' : '회원가입 완료'}</span>
-              </>
+              <span className="profile-auth-logo-default">청</span>
             )}
           </button>
-        </form>
 
-        <div className="auth-switch-box">
-          {mode === 'login' ? (
-            <>
-              <span>아직 계정이 없으신가요?</span>
-              <button
-                type="button"
-                className="secondary auth-switch-btn"
-                onClick={() => {
-                  resetMessages();
-                  setPassword('');
-                  setPasswordConfirm('');
-                  setMode('signup');
-                }}
-              >
-                <UserPlus size={15} /> 회원가입
-              </button>
-            </>
-          ) : (
-            <>
-              <span>이미 계정을 등록하셨나요?</span>
-              <button
-                type="button"
-                className="secondary auth-switch-btn"
-                onClick={() => {
-                  resetMessages();
-                  setPassword('');
-                  setPasswordConfirm('');
-                  setMode('login');
-                }}
-              >
-                <LogIn size={15} /> 로그인으로 돌아가기
-              </button>
-            </>
+          <div className="profile-auth-brand-text">
+            <strong>{brandTitle}</strong>
+            <span>JEONBUK YOUTH CHALLENGE</span>
+          </div>
+
+          {visualPickerOpen && (
+            <div className="login-visual-popover" role="dialog" aria-label="화면 이미지 설정">
+              <div className="login-visual-popover-head">
+                <strong>로그인 화면 이미지 설정</strong>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setVisualPickerOpen(false)}
+                  aria-label="설정 닫기"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="login-visual-actions">
+                <input
+                  ref={logoFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={handleLogoFileChange}
+                />
+                <button
+                  type="button"
+                  className="secondary login-visual-btn"
+                  onClick={() => logoFileInputRef.current?.click()}
+                >
+                  <Camera size={15} />
+                  <span>원형 아이콘 이미지 첨부</span>
+                </button>
+                {customLogoImg && (
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    onClick={handleResetLogoImg}
+                    title="아이콘 이미지 기본값으로 복원"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+
+              <div className="login-visual-actions">
+                <input
+                  ref={bgFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={handleBgFileChange}
+                />
+                <button
+                  type="button"
+                  className="secondary login-visual-btn"
+                  onClick={() => bgFileInputRef.current?.click()}
+                >
+                  <ImageIcon size={15} />
+                  <span>로그인 배경화면 첨부</span>
+                </button>
+                {customBgImg && (
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    onClick={handleResetBgImg}
+                    title="배경화면 기본값으로 복원"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
-      </div>
+
+        <div className="profile-auth-slogan">
+          청년의 도전을, 함께하는 우리
+        </div>
+      </header>
+
+      <main className="profile-auth-main">
+        <div className="profile-auth-hero">
+          <h1 className="profile-auth-greeting">안녕하세요!</h1>
+          <h2 className="profile-auth-title">담당자 계정을 선택해주세요.</h2>
+          <p className="profile-auth-subtitle">
+            프로필을 클릭하면 비밀번호를 입력하여 로그인할 수 있습니다.
+          </p>
+        </div>
+
+        {loadingManagers ? (
+          <div className="profile-auth-loading">
+            <RefreshCw size={20} className="spin" />
+            <span>담당자 프로필을 불러오는 중입니다...</span>
+          </div>
+        ) : sortedManagers.length === 0 ? (
+          <div className="profile-auth-empty">
+            <p>등록된 담당자 계정이 없습니다.</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setSignupError('');
+                setSignupNotice('');
+                setSignupModalOpen(true);
+              }}
+            >
+              <UserPlus size={16} /> 첫 담당자 계정 등록하기
+            </button>
+          </div>
+        ) : (
+          <section className="profile-card-grid" aria-label="담당자 프로필 목록">
+            {sortedManagers.map((mgr) => {
+              const cleanName = stripRolePrefix(mgr.name) || '담당자';
+              const roleLabel = mgr.role || '매니저';
+              const isSenior = String(roleLabel).replace(/\s+/g, '') === '선임매니저';
+              const isSelected = selectedManager?.id === mgr.id;
+              const isOnline = checkIsOnline(mgr);
+
+              return (
+                <button
+                  key={mgr.id || cleanName}
+                  type="button"
+                  className={`profile-select-card ${isSelected ? 'is-selected' : ''}`}
+                  onClick={() => handleSelectProfile(mgr)}
+                >
+                  <div className="profile-avatar-wrap">
+                    <div className={`profile-avatar-circle ${isSenior ? 'is-senior' : ''}`}>
+                      <FullCircleProfileIcon />
+                    </div>
+                    {isOnline && (
+                      <span
+                        className="profile-online-dot"
+                        title="현재 온라인"
+                        aria-label="온라인 상태"
+                      />
+                    )}
+                  </div>
+
+                  <div className="profile-card-info">
+                    <strong className="profile-card-name">{cleanName}</strong>
+                    <span className={`profile-card-role ${isSenior ? 'senior' : 'junior'}`}>
+                      {roleLabel}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </section>
+        )}
+
+        <div className="profile-auth-footer-bar">
+          <span>신규 담당자 계정 등록이 필요하신가요?</span>
+          <button
+            type="button"
+            className="profile-signup-link-btn"
+            onClick={() => {
+              setSignupName('');
+              setSignupRole('매니저');
+              setSignupPassword('');
+              setSignupPasswordConfirm('');
+              setSignupError('');
+              setSignupNotice('');
+              setSignupModalOpen(true);
+            }}
+          >
+            <UserPlus size={15} />
+            <span>계정 등록</span>
+          </button>
+        </div>
+      </main>
+
+      {selectedManager && (
+        <div
+          className="profile-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) handleCloseLoginModal();
+          }}
+        >
+          <div
+            className="profile-login-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-login-modal-title"
+          >
+            <button
+              type="button"
+              className="profile-modal-close-btn"
+              onClick={handleCloseLoginModal}
+              aria-label="닫기"
+            >
+              <X size={19} />
+            </button>
+
+            <div className="profile-modal-header">
+              <div className="profile-avatar-wrap large">
+                <div
+                  className={`profile-avatar-circle large ${
+                    String(selectedManager.role || '').replace(/\s+/g, '') === '선임매니저'
+                      ? 'is-senior'
+                      : ''
+                  }`}
+                >
+                  <FullCircleProfileIcon />
+                </div>
+                {checkIsOnline(selectedManager) && (
+                  <span className="profile-online-dot" title="현재 온라인" />
+                )}
+              </div>
+
+              <span className="profile-modal-role-pill">
+                {selectedManager.role || '매니저'}
+              </span>
+              <h3 id="profile-login-modal-title" className="profile-modal-name">
+                {stripRolePrefix(selectedManager.name)} 담당자
+              </h3>
+              <p className="profile-modal-desc">
+                워크스페이스 접속을 위해 비밀번호를 입력해 주세요.
+              </p>
+            </div>
+
+            {modalError && (
+              <div className="profile-modal-error" role="alert">
+                <AlertCircle size={16} />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleProfileLoginSubmit} className="profile-modal-form">
+              <label className="profile-modal-input-wrap">
+                <span className="sr-only">비밀번호</span>
+                <div className="profile-password-field">
+                  <Lock size={16} className="profile-password-icon" />
+                  <input
+                    type="password"
+                    autoFocus
+                    placeholder="비밀번호 입력"
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (modalError) setModalError('');
+                    }}
+                    autoComplete="current-password"
+                    required
+                  />
+                </div>
+              </label>
+
+              <div className="profile-modal-actions">
+                <button
+                  type="button"
+                  className="secondary profile-modal-btn"
+                  onClick={handleCloseLoginModal}
+                  disabled={authLoading}
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="primary profile-modal-btn"
+                  disabled={authLoading}
+                >
+                  <LogIn size={16} />
+                  <span>{authLoading ? '로그인 중...' : '로그인'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {signupModalOpen && (
+        <div
+          className="profile-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !authLoading) setSignupModalOpen(false);
+          }}
+        >
+          <div className="profile-login-modal" role="dialog" aria-modal="true">
+            <button
+              type="button"
+              className="profile-modal-close-btn"
+              onClick={() => setSignupModalOpen(false)}
+              aria-label="닫기"
+            >
+              <X size={19} />
+            </button>
+
+            <div className="profile-modal-header">
+              <div className="profile-auth-logo-btn" style={{ margin: '0 auto 10px', cursor: 'default' }}>
+                {customLogoImg ? (
+                  <img src={customLogoImg} alt="로고" className="profile-auth-logo-img" />
+                ) : (
+                  <span className="profile-auth-logo-default">청</span>
+                )}
+              </div>
+              <h3 className="profile-modal-name">담당자 계정 등록</h3>
+              <p className="profile-modal-desc">
+                등록 완료 시 담당자 프로필 목록에 자동으로 반영됩니다.
+              </p>
+            </div>
+
+            {signupError && (
+              <div className="profile-modal-error" role="alert">
+                <AlertCircle size={16} />
+                <span>{signupError}</span>
+              </div>
+            )}
+
+            {signupNotice && (
+              <div className="auth-notice" style={{ marginBottom: '12px' }}>
+                <CheckCircle2 size={16} />
+                <span>{signupNotice}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSignupSubmit} className="profile-modal-form">
+              <div className="form-grid" style={{ gridTemplateColumns: '1fr', gap: '10px' }}>
+                <label>
+                  담당자 이름 (아이디)
+                  <input
+                    type="text"
+                    placeholder="예: 홍길동"
+                    value={signupName}
+                    onChange={(e) => setSignupName(e.target.value)}
+                    required
+                  />
+                </label>
+
+                <label>
+                  담당 역할
+                  <select value={signupRole} onChange={(e) => setSignupRole(e.target.value)}>
+                    <option value="매니저">매니저</option>
+                    <option value="선임 매니저">선임 매니저</option>
+                  </select>
+                </label>
+
+                <label>
+                  비밀번호
+                  <input
+                    type="password"
+                    placeholder="비밀번호 입력"
+                    value={signupPassword}
+                    onChange={(e) => setSignupPassword(e.target.value)}
+                    required
+                  />
+                </label>
+
+                <label>
+                  비밀번호 확인
+                  <input
+                    type="password"
+                    placeholder="비밀번호 한 번 더 입력"
+                    value={signupPasswordConfirm}
+                    onChange={(e) => setSignupPasswordConfirm(e.target.value)}
+                    required
+                  />
+                </label>
+              </div>
+
+              <div className="profile-modal-actions" style={{ marginTop: '16px' }}>
+                <button
+                  type="button"
+                  className="secondary profile-modal-btn"
+                  onClick={() => setSignupModalOpen(false)}
+                  disabled={authLoading}
+                >
+                  닫기
+                </button>
+                <button
+                  type="submit"
+                  className="primary profile-modal-btn"
+                  disabled={authLoading}
+                >
+                  <UserPlus size={16} />
+                  <span>{authLoading ? '등록 중...' : '등록 완료'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

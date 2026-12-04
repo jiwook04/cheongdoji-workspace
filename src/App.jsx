@@ -967,211 +967,268 @@ function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
 
+  const cleanMgrLabel = (raw = '') =>
+    String(raw || '')
+      .replace(/^(선임\s*매니저|매니저)\s*/g, '')
+      .trim();
+
+  const updateManagerLoginStatus = async (user, isLoggedIn) => {
+    if (!supabase || !user) return;
+
+    const meta = user.user_metadata || {};
+    const targetName =
+      cleanMgrLabel(meta.full_name || meta.name || '') ||
+      (user.email ? user.email.split('@')[0] : '');
+    const targetRole = meta.role || '매니저';
+    const nowIso = new Date().toISOString();
+
+    const { data: list, error } = await supabase.from('managers').select('*');
+    if (error) {
+      console.error('managers 조회 실패:', error.message);
+      return;
+    }
+
+    const found = (list || []).find((m) => {
+      if (m.user_id && String(m.user_id) === String(user.id)) return true;
+      if (
+        m.email &&
+        user.email &&
+        String(m.email).trim().toLowerCase() === String(user.email).trim().toLowerCase()
+      ) {
+        return true;
+      }
+      return targetName && cleanMgrLabel(m.name) === targetName;
+    });
+
+    if (found) {
+      await supabase
+        .from('managers')
+        .update({
+          user_id: user.id,
+          email: user.email || found.email || null,
+          is_logged_in: Boolean(isLoggedIn),
+          last_seen_at: nowIso
+        })
+        .eq('id', found.id);
+    } else if (isLoggedIn && targetName) {
+      await supabase.from('managers').insert({
+        name: targetName,
+        role: targetRole,
+        memo: '',
+        phone: '',
+        is_active: true,
+        user_id: user.id,
+        email: user.email || null,
+        is_logged_in: true,
+        last_seen_at: nowIso
+      });
+    }
+
+    if (typeof load === 'function') {
+      await load();
+    }
+  };
+
+  const sessionRef = useRef(null);
+  sessionRef.current = session;
+
   useEffect(() => {
     if (!supabase) {
       setAuthReady(true);
       return;
     }
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data?.session || null);
-      setAuthReady(true);
-    });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    let active = true;
+
+    const initAuth = async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+
+      const currentSess = data?.session || null;
+      if (currentSess?.user) {
+        const { data: userData, error: userErr } = await supabase.auth.getUser();
+        if (!active) return;
+        if (userErr || !userData?.user) {
+          await supabase.auth.signOut();
+          setSession(null);
+          setAuthReady(true);
+          return;
+        }
+      }
+
+      setSession(currentSess);
+      setAuthReady(true);
+    };
+
+    initAuth();
+
+    const { data: listener } = supabase.auth.onAuthStateChange(async (event, nextSession) => {
+      if (!active) return;
+
+      if (event === 'SIGNED_OUT') {
+        const prevUser = sessionRef.current?.user;
+        if (prevUser && supabase) {
+          await supabase
+            .from('managers')
+            .update({ is_logged_in: false, last_seen_at: new Date().toISOString() })
+            .eq('user_id', prevUser.id);
+        }
+        setSession(null);
+        return;
+      }
+
+      if (nextSession?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')) {
+        const { data: userData, error: userErr } = await supabase.auth.getUser();
+        if (!active) return;
+        if (userErr || !userData?.user) {
+          await supabase.auth.signOut();
+          setSession(null);
+          return;
+        }
+      }
+
       setSession(nextSession);
+      if (event === 'SIGNED_IN' && nextSession?.user && typeof updateManagerLoginStatus === 'function') {
+        await updateManagerLoginStatus(nextSession.user, true);
+      }
     });
 
     return () => {
+      active = false;
       listener?.subscription?.unsubscribe();
     };
   }, []);
 
   const currentUserId = session?.user?.id || null;
 
-  const cleanMgrLabel = (raw = '') =>
-  String(raw || '')
-    .replace(/^(선임\s*매니저|매니저)\s*/g, '')
-    .trim();
+  // 로그인 상태 동기화 + 1분 하트비트 + 창 닫기(pagehide) 오프라인 처리 (하나로 통합)
+  useEffect(() => {
+    if (!supabase || !session?.user) return;
 
-const updateManagerLoginStatus = async (user, isLoggedIn) => {
-  if (!supabase || !user) return;
+    const activeUser = session.user;
+    updateManagerLoginStatus(activeUser, true);
 
-  const meta = user.user_metadata || {};
-  const targetName =
-    cleanMgrLabel(meta.full_name || meta.name || '') ||
-    (user.email ? user.email.split('@')[0] : '');
-  const targetRole = meta.role || '매니저';
-  const nowIso = new Date().toISOString();
-
-  const { data: list, error } = await supabase.from('managers').select('*');
-  if (error) {
-    console.error('managers 조회 실패:', error.message);
-    return;
-  }
-
-  const found = (list || []).find((m) => {
-    if (m.user_id && String(m.user_id) === String(user.id)) return true;
-    if (
-      m.email &&
-      user.email &&
-      String(m.email).trim().toLowerCase() === String(user.email).trim().toLowerCase()
-    ) {
-      return true;
-    }
-    return targetName && cleanMgrLabel(m.name) === targetName;
-  });
-
-  if (found) {
-    await supabase
-      .from('managers')
-      .update({
-        user_id: user.id,
-        email: user.email || found.email || null,
-        is_logged_in: Boolean(isLoggedIn),
-        last_seen_at: nowIso
-      })
-      .eq('id', found.id);
-  } else if (isLoggedIn && targetName) {
-    await supabase.from('managers').insert({
-      name: targetName,
-      role: targetRole,
-      memo: '',
-      phone: '',
-      is_active: true,
-      user_id: user.id,
-      email: user.email || null,
-      is_logged_in: true,
-      last_seen_at: nowIso
-    });
-  }
-
-  if (typeof load === 'function') {
-    await load();
-  }
-};
-
-useEffect(() => {
-  if (!supabase || !session?.user) return;
-
-  updateManagerLoginStatus(session.user, true);
-
-  const timer = setInterval(() => {
-    supabase
-      .from('managers')
-      .update({
-        is_logged_in: true,
-        last_seen_at: new Date().toISOString()
-      })
-      .eq('user_id', session.user.id)
-      .then(() => {});
-  }, 60000);
-
-  const handleUnload = () => {
-    const token = session?.access_token || supabaseAnonKey;
-    if (!supabaseUrl || !supabaseAnonKey) return;
-    fetch(
-      `${supabaseUrl}/rest/v1/managers?user_id=eq.${encodeURIComponent(session.user.id)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
-        body: JSON.stringify({
-          is_logged_in: false,
-          last_seen_at: new Date().toISOString()
-        }),
-        keepalive: true
-      }
-    ).catch(() => {});
-  };
-
-  window.addEventListener('pagehide', handleUnload);
-
-  const channel = supabase
-    .channel('realtime-managers-status')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'managers' },
-      () => {
-        if (typeof load === 'function') load();
-      }
-    )
-    .subscribe();
-
-  return () => {
-    clearInterval(timer);
-    window.removeEventListener('pagehide', handleUnload);
-    supabase.removeChannel(channel);
-  };
-}, [supabase, session?.user?.id]);
-
-  const handleSignOut = async () => {
-  const userToSignOut = session?.user || null;
-
-  try {
-    if (supabase && userToSignOut) {
-      await supabase
+    const timer = setInterval(() => {
+      supabase
         .from('managers')
         .update({
-          is_logged_in: false,
+          is_logged_in: true,
           last_seen_at: new Date().toISOString()
         })
-        .or(
-          `user_id.eq.${userToSignOut.id}${
-            userToSignOut.email ? `,email.eq.${userToSignOut.email}` : ''
-          }`
-        );
-    }
-  } catch (err) {
-    console.warn('오프라인 전환 실패(무시하고 로그아웃 진행):', err);
-  } finally {
-    try {
-      if (supabase) {
-        await supabase.auth.signOut({ scope: 'local' });
-      }
-    } catch (_) {}
+        .eq('user_id', activeUser.id)
+        .then(() => {});
+    }, 60000);
 
-    // 브라우저에 남은 Supabase 세션 토큰 정리 후 상태 초기화
+    const handlePageHide = () => {
+      if (!url || !anon) return;
+      const token = session?.access_token || anon;
+      fetch(
+        `${url}/rest/v1/managers?user_id=eq.${encodeURIComponent(activeUser.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            apikey: anon,
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal'
+          },
+          body: JSON.stringify({
+            is_logged_in: false,
+            last_seen_at: new Date().toISOString()
+          }),
+          keepalive: true
+        }
+      ).catch(() => {});
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+
+    const channel = supabase
+      .channel('realtime-managers-status')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'managers' },
+        () => {
+          if (typeof load === 'function') load();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', handlePageHide);
+      supabase.removeChannel(channel);
+    };
+  }, [supabase, session?.user?.id]);
+
+  // App() 내부 state & ref 추가
+const SIDEBAR_LOGO_STORAGE_KEY = 'cheongdoji_sidebar_logo_img_v1';
+const [sidebarLogoImg, setSidebarLogoImg] = useState(() => {
+  try {
+    return localStorage.getItem(SIDEBAR_LOGO_STORAGE_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+});
+const sidebarLogoInputRef = useRef(null);
+
+const handleSidebarLogoChange = (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file || !file.type.startsWith('image/')) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxSide = 240;
+      const scale =
+        Math.max(img.width, img.height) > maxSide
+          ? maxSide / Math.max(img.width, img.height)
+          : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const encoded = canvas.toDataURL('image/png');
+      setSidebarLogoImg(encoded);
+      try {
+        localStorage.setItem(SIDEBAR_LOGO_STORAGE_KEY, encoded);
+      } catch (_) {}
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+};
+
+  // 로그아웃 버튼 핸들러
+  const handleLogout = async () => {
+    const activeUser = session?.user;
+
+    if (supabase && activeUser) {
+      try {
+        await updateManagerLoginStatus(activeUser, false);
+      } catch (err) {
+        console.warn('오프라인 상태 업데이트 중 오류:', err);
+      }
+    }
+
+    if (supabase) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch (err) {
+        console.error('signOut 오류:', err);
+      }
+    }
+
     Object.keys(localStorage).forEach((k) => {
       if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
         localStorage.removeItem(k);
       }
     });
     setSession(null);
-  }
-};
-
-  // 로그아웃 버튼 핸들러 예시 (기존 로그아웃 함수에 아래 로직을 연결)
-  const handleLogout = async () => {
-  const activeUser = session?.user;
-
-  // 1. 오프라인 상태 반영 (실패하더라도 로그아웃 진행을 막지 않음)
-  if (supabase && activeUser) {
-    try {
-      await setManagerPresence(supabase, activeUser, false);
-    } catch (err) {
-      console.warn('오프라인 상태 업데이트 중 오류:', err);
-    }
-  }
-
-  // 2. Supabase 세션 종료
-  if (supabase) {
-    try {
-      const { error } = await supabase.auth.signOut({ scope: 'local' });
-      if (error) {
-        console.error('signOut 오류:', error.message);
-      }
-    } catch (err) {
-      console.error('signOut 예외:', err);
-    }
-  }
-
-  // 3. 화면 상태 즉시 초기화
-  setSession(null);
-};
+  };
 
 // 세션 상태 동기화 + 하트비트 + 창 종료(pagehide) 시 오프라인 전환
 useEffect(() => {
@@ -1251,13 +1308,14 @@ useEffect(() => {
 }, [supabase, session?.user?.id]);
 
   const [rows, setRows] = useState({
-    participants: [],
-    schedules: [],
-    attendance: [],
-    consultations: [],
-    followups: [],
-    managers: []
-  });
+  participants: [],
+  allParticipants: [], // 담당자별 인원 집계용 전체 참여자
+  schedules: [],
+  attendance: [],
+  consultations: [],
+  followups: [],
+  managers: []
+});
   const [siteConfig, setSiteConfig] = useState(DEFAULT_SETTINGS);
   const [savedNotice, setSavedNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -1457,6 +1515,7 @@ useEffect(() => {
 
     const nextRows = {
       participants: [],
+      allParticipants: [], // ★ 1. 초기 속성 추가
       schedules: [],
       attendance: [],
       consultations: [],
@@ -1476,6 +1535,15 @@ useEffect(() => {
         nextRows[n] = results[idx].data || [];
       }
     });
+
+const allParticipantsRes = await supabase
+      .from('participants')
+      .select('id, name, cohort, manager, status, memo');
+    if (allParticipantsRes.error) {
+      errors.push(`allParticipants: ${allParticipantsRes.error.message}`);
+    } else {
+      nextRows.allParticipants = allParticipantsRes.data || [];
+    }
 
     if (errors.length) {
       setError(errors.join(' / '));
@@ -2898,28 +2966,41 @@ useEffect(() => {
   return (
     <div className="app-shell">
       <aside className={'sidebar ' + (mobileNav ? 'show' : '')}>
-        <div className="brand">
-          <div className="brand-mark small">청</div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', maxWidth: '100%' }}>
-              <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {siteConfig.brand_title || '청도지 WORKSPACE'}
-              </b>
-              <PageHelpBadge
-                helpKey="dashboard_sidebar"
-                title="대시보드"
-                defaultText="사이드바 메뉴로 각 업무 화면에 이동할 수 있으며, 대시보드에서 공지사항, 오늘·이번주 일정, 사후관리 현황, 모집 일정 및 기수별 참여자 비율을 한눈에 확인할 수 있습니다."
-                siteConfig={siteConfig}
-                onSaveSettings={saveSettings}
-                buttonSize={18}
-              />
-            </div>
-            <small style={{ display: 'block' }}>{siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}</small>
-          </div>
-          <button className="mobile-close" onClick={() => setMobileNav(false)}>
-            <X />
-          </button>
-        </div>
+<div className="brand">
+  <input
+    ref={sidebarLogoInputRef}
+    type="file"
+    accept="image/*"
+    hidden
+    onChange={handleSidebarLogoChange}
+  />
+  <button
+    type="button"
+    className="sidebar-brand-circle"
+    onClick={() => sidebarLogoInputRef.current?.click()}
+    title="클릭하여 사이드바 로고 이미지 첨부"
+    aria-label="사이드바 로고 이미지 첨부"
+  >
+    {sidebarLogoImg ? (
+      <img src={sidebarLogoImg} alt="사이드바 로고" className="sidebar-brand-circle-img" />
+    ) : (
+      <span>청</span>
+    )}
+  </button>
+
+  <div style={{ minWidth: 0, flex: 1 }}>
+    <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      {siteConfig.brand_title || '청도지 WORKSPACE'}
+    </b>
+    <small style={{ display: 'block' }}>
+      {siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}
+    </small>
+  </div>
+
+  <button className="mobile-close" onClick={() => setMobileNav(false)}>
+    <X />
+  </button>
+</div>
         <div className="nav-caption">WORKSPACE</div>
         <nav>
           {visibleNav.map(([id, defaultLabel, Icon]) => (
@@ -2942,21 +3023,30 @@ useEffect(() => {
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
-            <div className="avatar">{currentUserName.slice(0, 1)}</div>
-            <div className="user-info">
-              <b>{currentUserName}</b>
-              <small>{currentUserRole}</small>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={handleLogout}
-              title="로그아웃"
-              style={{ marginLeft: 'auto' }}
-            >
-              <LogOut size={16} />
-            </button>
-          </div>
+  <div className="sidebar-circle-avatar" aria-hidden="true">
+    <svg viewBox="0 0 64 64" width="100%" height="100%" fill="none">
+      <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
+      <path
+        d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
+        fill="currentColor"
+        fillOpacity="0.9"
+      />
+    </svg>
+  </div>
+  <div className="user-info">
+    <b>{currentUserName}</b>
+    <small>{currentUserRole}</small>
+  </div>
+  <button
+    type="button"
+    className="icon-btn"
+    onClick={handleLogout}
+    title="로그아웃"
+    style={{ marginLeft: 'auto' }}
+  >
+    <LogOut size={16} />
+  </button>
+</div>
           <div className="version">CHEONGDOJI · 2026</div>
         </div>
       </aside>
@@ -3150,10 +3240,10 @@ useEffect(() => {
           ) : page === 'managers' ? (
             <ManagerManagementSection
               pageTitle={pageTitle}
-              siteConfig={siteConfig}
-              onSaveSettings={saveSettings}
-              managers={rows.managers || []}
-              participants={rows.participants || []}
+  siteConfig={siteConfig}
+  onSaveSettings={saveSettings}
+  managers={rows.managers || []}
+  participants={rows.allParticipants || []}
               currentUserName={currentUserName}
               currentUserEmail={session.user?.email || ''}
               currentUserId={currentUserId}
@@ -4944,7 +5034,19 @@ const [hoveredCohort, setHoveredCohort] = useState(null);
       >
         <div>
           <p className="eyebrow">TEAM OVERVIEW</p>
-          <h1>{siteConfig?.welcome_title || '안녕하세요, 오늘도 함께 시작해요.'}</h1>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <h1 style={{ margin: 0 }}>
+              {siteConfig?.welcome_title || '안녕하세요, 오늘도 함께 시작해요.'}
+            </h1>
+            <PageHelpBadge
+              helpKey="dashboard_welcome"
+              title="대시보드"
+              defaultText="대시보드에서 공지사항, 오늘·이번주 일정, 사후관리 현황, 모집 일정 및 기수별 참여자 비율을 한눈에 확인할 수 있습니다."
+              siteConfig={siteConfig}
+              onSaveSettings={onSaveSettings}
+              buttonSize={20}
+            />
+          </div>
           <p style={{ color: 'inherit' }}>{siteConfig?.welcome_subtitle || '청도지 사업단의 주요 현황을 한눈에 확인할 수 있습니다.'}</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
