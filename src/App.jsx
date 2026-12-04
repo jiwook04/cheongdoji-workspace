@@ -967,6 +967,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [managerPresence, setManagerPresence] = useState({}); 
+  const [boardRefreshKey, setBoardRefreshKey] = useState(0);
 
   const cleanMgrLabel = (raw = '') =>
     String(raw || '')
@@ -3010,6 +3011,9 @@ const allParticipantsRes = await supabase
               className={'nav-item ' + (page === id ? 'active' : '')}
               onClick={() => {
                 setPage(id);
+                if (id === 'board') {
+                  setBoardRefreshKey((prev) => prev + 1);
+                }
                 setQuery('');
                 setSavedNotice('');
                 resetRowSelection();
@@ -3128,6 +3132,7 @@ const allParticipantsRes = await supabase
               currentUserEmail={session?.user?.email || ''}
               siteConfig={siteConfig}
               onSaveSettings={saveSettings}
+              refreshKey={boardRefreshKey}
             />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
@@ -10585,7 +10590,16 @@ function normalizeBoardPost(raw) {
     : [];
 
   const images = Array.isArray(raw?.images)
-    ? raw.images.filter(Boolean)
+    ? raw.images.filter((s) => typeof s === 'string' && s.trim())
+    : typeof raw?.images === 'string' && raw.images.trim().startsWith('[')
+    ? (() => {
+        try {
+          const parsed = JSON.parse(raw.images);
+          return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
+        } catch (_) {
+          return [];
+        }
+      })()
     : raw?.image_url
     ? [raw.image_url]
     : [];
@@ -11002,6 +11016,7 @@ useEffect(() => {
   };
 
   const handleAddInfiniteReaction = async (post, reactionKey, emoji) => {
+    const prevScrollY = window.scrollY;
     spawnReactionBubbles(post.id, reactionKey, emoji);
 
     const currentReactors = Array.isArray(post.reactions?.[reactionKey])
@@ -11020,10 +11035,13 @@ useEffect(() => {
 
     if (useLocalFallback || !supabase) {
       saveLocalPosts(nextList);
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
       return;
     }
 
     setPosts(nextList);
+    requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+
     const { error } = await supabase
       .from('manager_board_posts')
       .update({ reactions: nextReactions })
@@ -11031,6 +11049,53 @@ useEffect(() => {
 
     if (error) {
       await fetchPosts();
+      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+    }
+  };
+
+  const handleToggleReaction = async (postId, reactionKey) => {
+    const prevScrollY = window.scrollY;
+    let nextReactionsForDb = null;
+
+    setPosts((prevPosts) =>
+      prevPosts.map((post) => {
+        if (post.id !== postId) return post;
+
+        const currentReactions = post.reactions || {};
+        const currentUsers = Array.isArray(currentReactions[reactionKey])
+          ? currentReactions[reactionKey]
+          : [];
+
+        const hasReacted = currentUsers.includes(actorKey);
+        const nextUsers = hasReacted
+          ? currentUsers.filter((u) => u !== actorKey)
+          : [...currentUsers, actorKey];
+
+        const nextReactions = {
+          ...currentReactions,
+          [reactionKey]: nextUsers
+        };
+        nextReactionsForDb = nextReactions;
+
+        return {
+          ...post,
+          reactions: nextReactions
+        };
+      })
+    );
+
+    requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+
+    if (supabase && !useLocalFallback && nextReactionsForDb) {
+      const { error } = await supabase
+        .from('manager_board_posts')
+        .update({ reactions: nextReactionsForDb })
+        .eq('id', postId);
+
+      if (error) {
+        await fetchPosts();
+        requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
+      }
     }
   };
 
@@ -11054,7 +11119,7 @@ useEffect(() => {
 
     const nextComments = [...(post.comments || []), newComment];
     const nextList = posts.map((p) =>
-      p.id === post.id ? { ...p, comments: nextComments } : p
+      p.id === post.id ? { ...p, images: p.images || [], comments: nextComments } : p
     );
 
     setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
@@ -11066,14 +11131,28 @@ useEffect(() => {
     }
 
     setPosts(nextList);
-    const { error } = await supabase
+    const { data: updatedPost, error } = await supabase
       .from('manager_board_posts')
       .update({ comments: nextComments })
-      .eq('id', post.id);
+      .eq('id', post.id)
+      .select()
+      .single();
 
     if (error) {
       alert('댓글 등록 중 오류가 발생했습니다: ' + error.message);
       await fetchPosts();
+      return;
+    }
+
+    if (updatedPost) {
+      const normalized = normalizeBoardPost(updatedPost);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? { ...normalized, images: normalized.images.length > 0 ? normalized.images : p.images }
+            : p
+        )
+      );
     }
   };
 
