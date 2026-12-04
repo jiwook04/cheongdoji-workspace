@@ -10706,26 +10706,30 @@ function ManagerBoardSection({
 const BOARD_TABLE = 'manager_board_posts';
 
 const fetchPosts = async () => {
-  if (!supabase) {
-    setUseLocalFallback(true);
-    setPosts(loadLocalPosts().map(normalizeBoardPost));
-    return;
-  }
-  setLoading(true);
-  const { data, error } = await supabase
-    .from(BOARD_TABLE)
-    .select('*')
-    .order('created_at', { ascending: false });
+    if (!supabase) {
+      console.warn('[Board] supabase 클라이언트가 null입니다.');
+      setUseLocalFallback(true);
+      setPosts(loadLocalPosts());
+      return;
+    }
+    setLoading(true);
+    const { data, error } = await supabase
+      .from('manager_board_posts')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-  if (error) {
-    setUseLocalFallback(true);
-    setPosts(loadLocalPosts().map(normalizeBoardPost));
-  } else {
-    setUseLocalFallback(false);
-    setPosts((data || []).map(normalizeBoardPost));
-  }
-  setLoading(false);
-};
+    if (error) {
+      console.error('[Board] select 실패:', error);
+      alert('게시판 조회 오류 (' + (error.code || '') + '): ' + error.message);
+      setUseLocalFallback(true);
+      setPosts(loadLocalPosts());
+    } else {
+      console.log('[Board] select 성공, 건수:', (data || []).length);
+      setUseLocalFallback(false);
+      setPosts((data || []).map(normalizeBoardPost));
+    }
+    setLoading(false);
+  };
 
 useEffect(() => {
   fetchPosts();
@@ -10843,19 +10847,44 @@ useEffect(() => {
 
   // 게시글 등록
   const handleCreatePost = async (e) => {
-    e.preventDefault();
-    const cleanText = newContent.trim();
-    if (!cleanText && newImages.length === 0) return;
+    e?.preventDefault?.();
+
+    const rawText =
+      typeof newContent === 'string'
+        ? newContent
+        : typeof newContent?.value === 'string'
+        ? newContent.value
+        : '';
+    const cleanText = rawText.trim();
+
+    const safeImages = Array.isArray(newImages)
+      ? newImages.filter((item) => typeof item === 'string')
+      : [];
+
+    if (!cleanText && safeImages.length === 0) return;
+
+    const safeAuthorId =
+      typeof currentUserId === 'string' && currentUserId.trim()
+        ? currentUserId.trim()
+        : null;
+    const safeAuthorName =
+      typeof currentUserName === 'string' && currentUserName.trim()
+        ? currentUserName.trim()
+        : '매니저';
+    const safeAuthorRole =
+      typeof currentUserRole === 'string' && currentUserRole.trim()
+        ? currentUserRole.trim()
+        : '매니저';
 
     setPosting(true);
     try {
       const draftPost = normalizeBoardPost({
         id: 'post_' + Date.now(),
-        author_id: currentUserId || '',
-        author_name: currentUserName,
-        author_role: currentUserRole,
+        author_id: safeAuthorId || '',
+        author_name: safeAuthorName,
+        author_role: safeAuthorRole,
         content: cleanText,
-        images: newImages,
+        images: safeImages,
         reactions: {},
         comments: [],
         created_at: new Date().toISOString()
@@ -10869,11 +10898,11 @@ useEffect(() => {
       }
 
       const { error } = await supabase.from('manager_board_posts').insert({
-        author_id: currentUserId || null,
-        author_name: currentUserName,
-        author_role: currentUserRole,
+        author_id: safeAuthorId,
+        author_name: safeAuthorName,
+        author_role: safeAuthorRole,
         content: cleanText,
-        images: newImages,
+        images: safeImages,
         reactions: draftPost.reactions,
         comments: []
       });
