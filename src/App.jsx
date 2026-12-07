@@ -573,6 +573,9 @@ const DEFAULT_DASHBOARD_CONFIG = {
     }
   ],
   banner_image: '',
+  sidebar_logo_image: '', // 추가: 모든 PC 공용 사이드바 로고
+  login_logo_image: '',   // 추가: 모든 PC 공용 로그인 원형 아이콘
+  login_bg_image: '',     // 추가: 모든 PC 공용 로그인 배경화면
   today_section_title: '오늘의 일정',
   today_section_sub: '당일 예정된 세부 일정 및 건수',
   week_section_title: '이번주 주요 일정',
@@ -677,6 +680,9 @@ const normalizeDashboardConfig = (raw) => {
     ...DEFAULT_DASHBOARD_CONFIG,
     ...incoming,
     banner_image: typeof incoming.banner_image === 'string' ? incoming.banner_image : '',
+    sidebar_logo_image: typeof incoming.sidebar_logo_image === 'string' ? incoming.sidebar_logo_image : '',
+    login_logo_image: typeof incoming.login_logo_image === 'string' ? incoming.login_logo_image : '',
+    login_bg_image: typeof incoming.login_bg_image === 'string' ? incoming.login_bg_image : '',
     notices: Array.isArray(incoming.notices)
       ? incoming.notices.map((n, i) => ({
           id: n.id || 'n_' + i,
@@ -1162,47 +1168,6 @@ function App() {
     };
   }, [supabase, session?.user?.id]);
 
-  // App() 내부 state & ref 추가
-const SIDEBAR_LOGO_STORAGE_KEY = 'cheongdoji_sidebar_logo_img_v1';
-const [sidebarLogoImg, setSidebarLogoImg] = useState(() => {
-  try {
-    return localStorage.getItem(SIDEBAR_LOGO_STORAGE_KEY) || '';
-  } catch (_) {
-    return '';
-  }
-});
-const sidebarLogoInputRef = useRef(null);
-
-const handleSidebarLogoChange = (e) => {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (!file || !file.type.startsWith('image/')) return;
-
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const maxSide = 240;
-      const scale =
-        Math.max(img.width, img.height) > maxSide
-          ? maxSide / Math.max(img.width, img.height)
-          : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const encoded = canvas.toDataURL('image/png');
-      setSidebarLogoImg(encoded);
-      try {
-        localStorage.setItem(SIDEBAR_LOGO_STORAGE_KEY, encoded);
-      } catch (_) {}
-    };
-    img.src = String(reader.result || '');
-  };
-  reader.readAsDataURL(file);
-};
-
   // 로그아웃 버튼 핸들러
   const handleLogout = async () => {
     const activeUser = session?.user;
@@ -1336,6 +1301,44 @@ useEffect(() => {
     followups: false,
     managers: false
   });
+
+  const sidebarLogoImg = siteConfig?.dashboard_config?.sidebar_logo_image || '';
+  const sidebarLogoInputRef = useRef(null);
+
+  const handleSidebarLogoChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = async () => {
+      const maxSide = 240;
+      const scale =
+        Math.max(img.width, img.height) > maxSide
+          ? maxSide / Math.max(img.width, img.height)
+          : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const encoded = canvas.toDataURL('image/png');
+
+      // Supabase site_settings에 저장 -> 모든 담당자 PC 실시간 반영
+      await saveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          sidebar_logo_image: encoded
+        }
+      });
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+};
 
   // 참여자 관리 정렬 (priorityRules: [{ key, direction }]) - 페이지 이동 시에도 유지
   const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
@@ -2930,8 +2933,15 @@ const allParticipantsRes = await supabase
   if (!supabase) return <SetupScreen />;
   if (!authReady) return null;
   if (!session) {
-    return <AuthScreen supabase={supabase} brandTitle={siteConfig.brand_title} />;
-  }
+  return (
+    <AuthScreen
+      supabase={supabase}
+      brandTitle={siteConfig.brand_title}
+      siteConfig={siteConfig}
+      onSaveSettings={saveSettings}
+    />
+  );
+}
 
   const currentUserName = session.user?.user_metadata?.full_name || '담당자';
   const currentUserRole = session.user?.user_metadata?.role || '매니저';

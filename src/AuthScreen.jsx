@@ -77,7 +77,8 @@ const readAndCompressImage = (file, maxSide = 1600, quality = 0.85) =>
     reader.readAsDataURL(file);
   });
 
-export default function AuthScreen({ supabase, brandTitle = '전북청년도전지원사업단' }) {
+export default function AuthScreen({ supabase, brandTitle = '전북청년도전지원사업단', siteConfig,
+  onSaveSettings }) {
   const [managers, setManagers] = useState([]);
   const [loadingManagers, setLoadingManagers] = useState(true);
 
@@ -96,23 +97,80 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
 
   // 좌상단 아이콘 클릭 시 여는 커스텀 첨부 메뉴/모달 상태
   const [visualPickerOpen, setVisualPickerOpen] = useState(false);
-  const [customLogoImg, setCustomLogoImg] = useState(() => {
-    try {
-      return localStorage.getItem(LOGIN_ICON_STORAGE_KEY) || '';
-    } catch (_) {
-      return '';
-    }
-  });
-  const [customBgImg, setCustomBgImg] = useState(() => {
-    try {
-      return localStorage.getItem(LOGIN_BG_STORAGE_KEY) || '';
-    } catch (_) {
-      return '';
-    }
-  });
+  const [customLogoImg, setCustomLogoImg] = useState(
+    () => siteConfig?.dashboard_config?.login_logo_image || ''
+  );
+  const [customBgImg, setCustomBgImg] = useState(
+    () => siteConfig?.dashboard_config?.login_bg_image || ''
+  );
+
+  useEffect(() => {
+    setCustomLogoImg(siteConfig?.dashboard_config?.login_logo_image || '');
+    setCustomBgImg(siteConfig?.dashboard_config?.login_bg_image || '');
+  }, [
+    siteConfig?.dashboard_config?.login_logo_image,
+    siteConfig?.dashboard_config?.login_bg_image
+  ]);
 
   const logoFileInputRef = useRef(null);
   const bgFileInputRef = useRef(null);
+
+// 로그인 화면에 머물러 있을 때도 다른 PC에서 변경한 이미지를 실시간 수신
+  useEffect(() => {
+    if (!supabase) return;
+    const channel = supabase
+      .channel('auth-screen-site-settings-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'site_settings', filter: 'id=eq.default' },
+        (payload) => {
+          const nextDash = payload?.new?.dashboard_config;
+          if (nextDash) {
+            setCustomLogoImg(nextDash.login_logo_image || '');
+            setCustomBgImg(nextDash.login_bg_image || '');
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [supabase]);
+
+const saveLoginVisualsToDB = async (patchFields) => {
+    if (onSaveSettings && siteConfig) {
+      await onSaveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          ...patchFields
+        }
+      });
+      return;
+    }
+    if (!supabase) return;
+    const { data: latest } = await supabase
+      .from('site_settings')
+      .select('*')
+      .eq('id', 'default')
+      .maybeSingle();
+
+    const mergedDash = {
+      ...(latest?.dashboard_config || {}),
+      ...patchFields
+    };
+
+    await supabase.from('site_settings').upsert(
+      {
+        id: 'default',
+        brand_title: latest?.brand_title || brandTitle,
+        dashboard_config: mergedDash,
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'id' }
+    );
+  };
 
   const handleLogoFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -121,9 +179,7 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
     const encoded = await readAndCompressImage(file, 320, 0.9);
     if (!encoded) return;
     setCustomLogoImg(encoded);
-    try {
-      localStorage.setItem(LOGIN_ICON_STORAGE_KEY, encoded);
-    } catch (_) {}
+    await saveLoginVisualsToDB({ login_logo_image: encoded });
   };
 
   const handleBgFileChange = async (e) => {
@@ -133,23 +189,17 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
     const encoded = await readAndCompressImage(file, 1600, 0.82);
     if (!encoded) return;
     setCustomBgImg(encoded);
-    try {
-      localStorage.setItem(LOGIN_BG_STORAGE_KEY, encoded);
-    } catch (_) {}
+    await saveLoginVisualsToDB({ login_bg_image: encoded });
   };
 
-  const handleResetLogoImg = () => {
+  const handleResetLogoImg = async () => {
     setCustomLogoImg('');
-    try {
-      localStorage.removeItem(LOGIN_ICON_STORAGE_KEY);
-    } catch (_) {}
+    await saveLoginVisualsToDB({ login_logo_image: '' });
   };
 
-  const handleResetBgImg = () => {
+  const handleResetBgImg = async () => {
     setCustomBgImg('');
-    try {
-      localStorage.removeItem(LOGIN_BG_STORAGE_KEY);
-    } catch (_) {}
+    await saveLoginVisualsToDB({ login_bg_image: '' });
   };
 
   const fetchManagers = async () => {
