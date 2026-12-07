@@ -10744,19 +10744,25 @@ useEffect(() => {
   const channel = supabase
     .channel('realtime-manager-board-posts')
     .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: BOARD_TABLE },
-      (payload) => {
-        if (!payload.new) return;
-        const incoming = normalizeBoardPost(payload.new);
-        setPosts((prev) => {
-          if (prev.some((p) => p.id === incoming.id)) {
-            return prev.map((p) => (p.id === incoming.id ? incoming : p));
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: BOARD_TABLE },
+          (payload) => {
+            if (!payload.new) return;
+            const updated = normalizeBoardPost(payload.new);
+            setPosts((prev) =>
+              prev.map((p) => {
+                if (p.id !== updated.id) return p;
+                const keepImages =
+                  updated.images && updated.images.length > 0
+                    ? updated.images
+                    : Array.isArray(p.images)
+                    ? p.images
+                    : [];
+                return { ...updated, images: keepImages };
+              })
+            );
           }
-          return [incoming, ...prev];
-        });
-      }
-    )
+        )
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: BOARD_TABLE },
@@ -11125,9 +11131,16 @@ useEffect(() => {
   const handleDeleteComment = async (post, commentId) => {
     if (!confirm('이 댓글을 삭제할까요?')) return;
 
+    const preservedImages = Array.isArray(post.images) ? [...post.images] : [];
     const nextComments = (post.comments || []).filter((c) => c.id !== commentId);
     const nextList = posts.map((p) =>
-      p.id === post.id ? { ...p, comments: nextComments } : p
+      p.id === post.id
+        ? normalizeBoardPost({
+            ...p,
+            images: preservedImages,
+            comments: nextComments
+          })
+        : p
     );
 
     if (useLocalFallback || !supabase) {
@@ -11136,13 +11149,36 @@ useEffect(() => {
     }
 
     setPosts(nextList);
-    const { error } = await supabase
+    const { data: updatedRow, error } = await supabase
       .from('manager_board_posts')
-      .update({ comments: nextComments })
-      .eq('id', post.id);
+      .update({
+        comments: nextComments,
+        images: preservedImages
+      })
+      .eq('id', post.id)
+      .select()
+      .single();
 
     if (error) {
       await fetchPosts();
+      return;
+    }
+
+    if (updatedRow) {
+      const normalized = normalizeBoardPost(updatedRow);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...normalized,
+                images:
+                  normalized.images && normalized.images.length > 0
+                    ? normalized.images
+                    : preservedImages
+              }
+            : p
+        )
+      );
     }
   };
 
