@@ -967,7 +967,6 @@ function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [managerPresence, setManagerPresence] = useState({}); 
-  const [boardRefreshKey, setBoardRefreshKey] = useState(0);
 
   const cleanMgrLabel = (raw = '') =>
     String(raw || '')
@@ -3011,9 +3010,6 @@ const allParticipantsRes = await supabase
               className={'nav-item ' + (page === id ? 'active' : '')}
               onClick={() => {
                 setPage(id);
-                if (id === 'board') {
-                  setBoardRefreshKey((prev) => prev + 1);
-                }
                 setQuery('');
                 setSavedNotice('');
                 resetRowSelection();
@@ -3132,7 +3128,6 @@ const allParticipantsRes = await supabase
               currentUserEmail={session?.user?.email || ''}
               siteConfig={siteConfig}
               onSaveSettings={saveSettings}
-              refreshKey={boardRefreshKey}
             />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
@@ -10590,16 +10585,7 @@ function normalizeBoardPost(raw) {
     : [];
 
   const images = Array.isArray(raw?.images)
-    ? raw.images.filter((s) => typeof s === 'string' && s.trim())
-    : typeof raw?.images === 'string' && raw.images.trim().startsWith('[')
-    ? (() => {
-        try {
-          const parsed = JSON.parse(raw.images);
-          return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
-        } catch (_) {
-          return [];
-        }
-      })()
+    ? raw.images.filter(Boolean)
     : raw?.image_url
     ? [raw.image_url]
     : [];
@@ -10720,30 +10706,26 @@ function ManagerBoardSection({
 const BOARD_TABLE = 'manager_board_posts';
 
 const fetchPosts = async () => {
-    if (!supabase) {
-      console.warn('[Board] supabase 클라이언트가 null입니다.');
-      setUseLocalFallback(true);
-      setPosts(loadLocalPosts());
-      return;
-    }
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('manager_board_posts')
-      .select('*')
-      .order('created_at', { ascending: false });
+  if (!supabase) {
+    setUseLocalFallback(true);
+    setPosts(loadLocalPosts().map(normalizeBoardPost));
+    return;
+  }
+  setLoading(true);
+  const { data, error } = await supabase
+    .from(BOARD_TABLE)
+    .select('*')
+    .order('created_at', { ascending: false });
 
-    if (error) {
-      console.error('[Board] select 실패:', error);
-      alert('게시판 조회 오류 (' + (error.code || '') + '): ' + error.message);
-      setUseLocalFallback(true);
-      setPosts(loadLocalPosts());
-    } else {
-      console.log('[Board] select 성공, 건수:', (data || []).length);
-      setUseLocalFallback(false);
-      setPosts((data || []).map(normalizeBoardPost));
-    }
-    setLoading(false);
-  };
+  if (error) {
+    setUseLocalFallback(true);
+    setPosts(loadLocalPosts().map(normalizeBoardPost));
+  } else {
+    setUseLocalFallback(false);
+    setPosts((data || []).map(normalizeBoardPost));
+  }
+  setLoading(false);
+};
 
 useEffect(() => {
   fetchPosts();
@@ -10862,73 +10844,58 @@ useEffect(() => {
   // 게시글 등록
   const handleCreatePost = async (e) => {
     e?.preventDefault?.();
-
-    const rawText =
-      typeof newContent === 'string'
-        ? newContent
-        : typeof newContent?.value === 'string'
-        ? newContent.value
-        : '';
-    const cleanText = rawText.trim();
-
-    const safeImages = Array.isArray(newImages)
-      ? newImages.filter((item) => typeof item === 'string')
-      : [];
-
-    if (!cleanText && safeImages.length === 0) return;
-
-    const safeAuthorId =
-      typeof currentUserId === 'string' && currentUserId.trim()
-        ? currentUserId.trim()
-        : null;
-    const safeAuthorName =
-      typeof currentUserName === 'string' && currentUserName.trim()
-        ? currentUserName.trim()
-        : '매니저';
-    const safeAuthorRole =
-      typeof currentUserRole === 'string' && currentUserRole.trim()
-        ? currentUserRole.trim()
-        : '매니저';
+    const cleanText = newContent.trim();
+    if (!cleanText && newImages.length === 0) return;
 
     setPosting(true);
     try {
       const draftPost = normalizeBoardPost({
         id: 'post_' + Date.now(),
-        author_id: safeAuthorId || '',
-        author_name: safeAuthorName,
-        author_role: safeAuthorRole,
+        author_id: currentUserId || '',
+        author_name: currentUserName,
+        author_role: currentUserRole,
         content: cleanText,
-        images: safeImages,
+        images: newImages,
         reactions: {},
         comments: [],
         created_at: new Date().toISOString()
       });
 
-      if (useLocalFallback || !supabase) {
+      if (!supabase) {
         saveLocalPosts([draftPost, ...posts]);
         setNewContent('');
         setNewImages([]);
         return;
       }
 
-      const { error } = await supabase.from('manager_board_posts').insert({
-        author_id: safeAuthorId,
-        author_name: safeAuthorName,
-        author_role: safeAuthorRole,
-        content: cleanText,
-        images: safeImages,
-        reactions: draftPost.reactions,
-        comments: []
-      });
+      const { data, error } = await supabase
+        .from(BOARD_TABLE)
+        .insert({
+          author_id: currentUserId || null,
+          author_name: currentUserName,
+          author_role: currentUserRole,
+          content: cleanText,
+          images: newImages,
+          reactions: draftPost.reactions,
+          comments: []
+        })
+        .select()
+        .single();
 
       if (error) {
         alert('게시글 등록 중 오류가 발생했습니다: ' + error.message);
         return;
       }
 
+      setUseLocalFallback(false);
       setNewContent('');
       setNewImages([]);
-      await fetchPosts();
+      if (data) {
+        const created = normalizeBoardPost(data);
+        setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+      } else {
+        await fetchPosts();
+      }
     } finally {
       setPosting(false);
     }
@@ -11016,7 +10983,6 @@ useEffect(() => {
   };
 
   const handleAddInfiniteReaction = async (post, reactionKey, emoji) => {
-    const prevScrollY = window.scrollY;
     spawnReactionBubbles(post.id, reactionKey, emoji);
 
     const currentReactors = Array.isArray(post.reactions?.[reactionKey])
@@ -11033,69 +10999,24 @@ useEffect(() => {
       p.id === post.id ? { ...p, reactions: nextReactions } : p
     );
 
-    if (useLocalFallback || !supabase) {
+    if (!supabase) {
       saveLocalPosts(nextList);
-      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
       return;
     }
 
     setPosts(nextList);
-    requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
-
     const { error } = await supabase
       .from('manager_board_posts')
-      .update({ reactions: nextReactions })
+      .update({
+        reactions: nextReactions,
+        images: Array.isArray(post.images) ? post.images : []
+      })
       .eq('id', post.id);
 
     if (error) {
       await fetchPosts();
-      requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
-    }
-  };
-
-  const handleToggleReaction = async (postId, reactionKey) => {
-    const prevScrollY = window.scrollY;
-    let nextReactionsForDb = null;
-
-    setPosts((prevPosts) =>
-      prevPosts.map((post) => {
-        if (post.id !== postId) return post;
-
-        const currentReactions = post.reactions || {};
-        const currentUsers = Array.isArray(currentReactions[reactionKey])
-          ? currentReactions[reactionKey]
-          : [];
-
-        const hasReacted = currentUsers.includes(actorKey);
-        const nextUsers = hasReacted
-          ? currentUsers.filter((u) => u !== actorKey)
-          : [...currentUsers, actorKey];
-
-        const nextReactions = {
-          ...currentReactions,
-          [reactionKey]: nextUsers
-        };
-        nextReactionsForDb = nextReactions;
-
-        return {
-          ...post,
-          reactions: nextReactions
-        };
-      })
-    );
-
-    requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
-
-    if (supabase && !useLocalFallback && nextReactionsForDb) {
-      const { error } = await supabase
-        .from('manager_board_posts')
-        .update({ reactions: nextReactionsForDb })
-        .eq('id', postId);
-
-      if (error) {
-        await fetchPosts();
-        requestAnimationFrame(() => window.scrollTo(0, prevScrollY));
-      }
+    } else {
+      setUseLocalFallback(false);
     }
   };
 
@@ -11119,7 +11040,7 @@ useEffect(() => {
 
     const nextComments = [...(post.comments || []), newComment];
     const nextList = posts.map((p) =>
-      p.id === post.id ? { ...p, images: p.images || [], comments: nextComments } : p
+      p.id === post.id ? { ...p, comments: nextComments } : p
     );
 
     setCommentInputs((prev) => ({ ...prev, [post.id]: '' }));
@@ -11131,9 +11052,12 @@ useEffect(() => {
     }
 
     setPosts(nextList);
-    const { data: updatedPost, error } = await supabase
+    const { data: updatedRow, error } = await supabase
       .from('manager_board_posts')
-      .update({ comments: nextComments })
+      .update({
+        comments: nextComments,
+        images: Array.isArray(post.images) ? post.images : []
+      })
       .eq('id', post.id)
       .select()
       .single();
@@ -11144,18 +11068,10 @@ useEffect(() => {
       return;
     }
 
-    if (updatedPost) {
-      const normalized = normalizeBoardPost(updatedPost);
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === post.id
-            ? {
-                ...normalized,
-                images: normalized.images?.length > 0 ? normalized.images : p.images || []
-              }
-            : p
-        )
-      );
+    setUseLocalFallback(false);
+    if (updatedRow) {
+      const normalized = normalizeBoardPost(updatedRow);
+      setPosts((prev) => prev.map((p) => (p.id === post.id ? normalized : p)));
     }
   };
 
@@ -11795,9 +11711,9 @@ useEffect(() => {
                 const isMine = isOwnedByMe(post);
                 const isEditingThisPost = editingPostId === post.id;
                 const totalCommentsCount = (post.comments || []).reduce(
-                  (acc, c) => acc + 1 + (c.replies?.length || 0),
-                  0
-                );
+  (acc, c) => acc + 1 + countRepliesInTree(c.replies || []),
+  0
+);
                 const pendingCommentImages = commentImagesMap[post.id] || [];
 
                 return (
