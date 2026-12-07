@@ -3339,9 +3339,11 @@ const allParticipantsRes = await supabase
   onSaveSettings={saveSettings}
   managers={rows.managers || []}
   participants={rows.allParticipants || []}
-              currentUserName={currentUserName}
-              currentUserEmail={session.user?.email || ''}
-              currentUserId={currentUserId}
+  currentUserName={currentUserName}
+  currentUserEmail={session.user?.email || ''}
+  currentUserId={currentUserId}
+  profilePhotoImg={profilePhotoImg}
+  profilePhotosByUser={profilePhotosByUser}
               batchSortOpen={batchSortOpen.managers}
               onToggleBatchSort={() =>
                 setBatchSortOpen((prev) => ({
@@ -11641,29 +11643,57 @@ useEffect(() => {
       .slice(0, 5);
   }, [posts]);
 
+    const getManagerProfilePhoto = (mgr) => {
+  const map = profilePhotosByUser && typeof profilePhotosByUser === 'object' ? profilePhotosByUser : {};
+  if (mgr?.user_id && map[mgr.user_id]) return map[mgr.user_id];
+  if (mgr?.id && map[mgr.id]) return map[mgr.id];
+
+  const isMe =
+    (mgr?.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) ||
+    (mgr?.email &&
+      currentUserEmail &&
+      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()) ||
+    stripRolePrefix(mgr?.name || '').trim() === stripRolePrefix(currentUserName || '').trim();
+
+  if (isMe) {
+    return (currentUserId && map[currentUserId]) || profilePhotoImg || '';
+  }
+  return '';
+};
+
   // 담당 매니저 목록 (등록된 managers 기반, 비어있으면 현재 로그인 사용자 표시)
   const displayManagers = useMemo(() => {
-    const list = (managers || []).map((m) => ({
-      id: m.id || m.name,
-      name: stripRolePrefix(m.name).trim() || '매니저',
-      role: m.role || '매니저',
-      online: isManagerOnline(m)
-    }));
-    if (list.length > 0) {
-      return list.sort((a, b) => {
-        if (a.online !== b.online) return a.online ? -1 : 1;
-        return a.name.localeCompare(b.name, 'ko');
-      });
+  const list = (managers || []).map((m) => ({
+    id: m.id || m.name,
+    name: stripRolePrefix(m.name).trim() || '매니저',
+    role: m.role || '매니저',
+    online: isManagerOnline(m),
+    photoUrl: getManagerRowPhoto(m)
+  }));
+  if (list.length > 0) {
+    return list.sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return a.name.localeCompare(b.name, 'ko');
+    });
+  }
+  return [
+    {
+      id: currentUserId || 'me',
+      name: stripRolePrefix(currentUserName).trim() || '매니저',
+      role: currentUserRole || '매니저',
+      online: true,
+      photoUrl: (currentUserId && photosMap[currentUserId]) || profilePhotoImg || ''
     }
-    return [
-      {
-        id: currentUserId || 'me',
-        name: stripRolePrefix(currentUserName).trim() || '매니저',
-        role: currentUserRole || '매니저',
-        online: true
-      }
-    ];
-  }, [managers, currentUserId, currentUserName, currentUserRole, currentUserEmail]);
+  ];
+}, [
+  managers,
+  currentUserId,
+  currentUserName,
+  currentUserRole,
+  currentUserEmail,
+  photosMap,
+  profilePhotoImg
+]);
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -11822,7 +11852,7 @@ useEffect(() => {
                 {displayManagers.map((mgr) => (
                   <div key={mgr.id} className="board-manager-row">
                     <div className="board-manager-info">
-                      <BoardCircleAvatar name={mgr.name} role={mgr.role} size="small" photoUrl={getManagerRowPhoto(mgr)} />
+                      <BoardCircleAvatar name={mgr.name} role={mgr.role} size="small" photoUrl={mgr.photoUrl} />
                       <div className="board-manager-text">
                         <b>{mgr.name}</b>
                         <small>{mgr.role}</small>
@@ -12835,6 +12865,8 @@ function ManagerManagementSection({
   currentUserName = '담당자',
   currentUserEmail = '',
   currentUserId = null,
+  profilePhotoImg = '',
+  profilePhotosByUser = {},
   batchSortOpen = false,
   onToggleBatchSort,
   batchRules = [{ key: 'name', direction: 'asc' }],
@@ -12973,6 +13005,24 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
       return Boolean(pMgr && pMgr === cleanMgrName);
     });
   };
+
+  const resolveRowManagerPhoto = (mgr) => {
+  const map = profilePhotosByUser && typeof profilePhotosByUser === 'object' ? profilePhotosByUser : {};
+  if (mgr?.user_id && map[mgr.user_id]) return map[mgr.user_id];
+  if (mgr?.id && map[mgr.id]) return map[mgr.id];
+
+  const isMe =
+    (mgr?.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) ||
+    (mgr?.email &&
+      currentUserEmail &&
+      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()) ||
+    stripRolePrefix(mgr?.name || '').trim() === stripRolePrefix(currentUserName || '').trim();
+
+  if (isMe) {
+    return (currentUserId && map[currentUserId]) || profilePhotoImg || '';
+  }
+  return '';
+};
 
   // 상단 3칸 통계 계산
   const topStats = useMemo(() => {
@@ -13386,6 +13436,7 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                       const loggedIn = isManagerLoggedIn(m);
                       const isSelected = selectedManager?.id === m.id;
                       const isChecked = selectedIds.includes(m.id);
+                      const photoUrl = resolveRowManagerPhoto(m);
 
                       return (
                         <tr
@@ -13408,7 +13459,28 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                           </td>
                           <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
                             <div className="linkage-name-cell mgr-name-hover-item">
-                              {renderProfileSilhouette('담당자 프로필')}
+                              <span
+                                className="linkage-profile-circle"
+                                aria-hidden="true"
+                                style={{ overflow: 'hidden', padding: 0 }}
+                              >
+                                {photoUrl ? (
+                                  <img
+                                    src={photoUrl}
+                                    alt={cleanName}
+                                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                  />
+                                ) : (
+                                  <svg viewBox="0 0 36 36" width="100%" height="100%" fill="none">
+                                    <rect width="36" height="36" fill="#CBD5E1" />
+                                    <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                                    <path
+                                      d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                                      fill="#FFFFFF"
+                                    />
+                                  </svg>
+                                )}
+                              </span>
                               <b className="linkage-name-text">{cleanName}</b>
                             </div>
                           </td>
