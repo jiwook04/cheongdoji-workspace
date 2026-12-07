@@ -103,14 +103,29 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
   const [customBgImg, setCustomBgImg] = useState(
     () => siteConfig?.dashboard_config?.login_bg_image || ''
   );
+  const [profilePhotosByUser, setProfilePhotosByUser] = useState(() => {
+    const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
+    return raw && typeof raw === 'object' ? raw : {};
+  });
 
   useEffect(() => {
     setCustomLogoImg(siteConfig?.dashboard_config?.login_logo_image || '');
     setCustomBgImg(siteConfig?.dashboard_config?.login_bg_image || '');
+    const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
+    setProfilePhotosByUser(raw && typeof raw === 'object' ? raw : {});
   }, [
     siteConfig?.dashboard_config?.login_logo_image,
-    siteConfig?.dashboard_config?.login_bg_image
+    siteConfig?.dashboard_config?.login_bg_image,
+    siteConfig?.dashboard_config?.profile_photos_by_user
   ]);
+
+  const getManagerPhoto = (mgr) => {
+    if (!mgr) return '';
+    if (mgr.user_id && profilePhotosByUser[mgr.user_id]) {
+      return profilePhotosByUser[mgr.user_id];
+    }
+    return '';
+  };
 
   const logoFileInputRef = useRef(null);
   const bgFileInputRef = useRef(null);
@@ -128,6 +143,8 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
           if (nextDash) {
             setCustomLogoImg(nextDash.login_logo_image || '');
             setCustomBgImg(nextDash.login_bg_image || '');
+            const nextPhotos = nextDash.profile_photos_by_user;
+            setProfilePhotosByUser(nextPhotos && typeof nextPhotos === 'object' ? nextPhotos : {});
           }
         }
       )
@@ -579,7 +596,15 @@ const saveLoginVisualsToDB = async (patchFields) => {
                 >
                   <div className="profile-avatar-wrap">
                     <div className={`profile-avatar-circle ${isSenior ? 'is-senior' : ''}`}>
-                      <FullCircleProfileIcon />
+                      {getManagerPhoto(mgr) ? (
+                        <img
+                          src={getManagerPhoto(mgr)}
+                          alt={cleanName}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      ) : (
+                        <FullCircleProfileIcon />
+                      )}
                     </div>
                     {isOnline && (
                       <span
@@ -654,7 +679,15 @@ const saveLoginVisualsToDB = async (patchFields) => {
                       : ''
                   }`}
                 >
-                  <FullCircleProfileIcon />
+                  {getManagerPhoto(selectedManager) ? (
+  <img
+    src={getManagerPhoto(selectedManager)}
+    alt={stripRolePrefix(selectedManager?.name || '매니저')}
+    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+  />
+) : (
+  <FullCircleProfileIcon />
+)}
                 </div>
                 {checkIsOnline(selectedManager) && (
                   <span className="profile-online-dot" title="현재 온라인" />

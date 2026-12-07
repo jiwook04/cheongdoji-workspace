@@ -573,9 +573,11 @@ const DEFAULT_DASHBOARD_CONFIG = {
     }
   ],
   banner_image: '',
+  banner_height: 120,
   sidebar_logo_image: '', // 추가: 모든 PC 공용 사이드바 로고
   login_logo_image: '',   // 추가: 모든 PC 공용 로그인 원형 아이콘
   login_bg_image: '',     // 추가: 모든 PC 공용 로그인 배경화면
+  profile_photo_image: '', // ◀ 추가: 사이드바·로그인·게시판 공용 프로필 사진
   today_section_title: '오늘의 일정',
   today_section_sub: '당일 예정된 세부 일정 및 건수',
   week_section_title: '이번주 주요 일정',
@@ -680,9 +682,14 @@ const normalizeDashboardConfig = (raw) => {
     ...DEFAULT_DASHBOARD_CONFIG,
     ...incoming,
     banner_image: typeof incoming.banner_image === 'string' ? incoming.banner_image : '',
+    banner_height:
+      Number.isFinite(Number(incoming.banner_height)) && Number(incoming.banner_height) >= 80
+        ? Math.min(360, Math.max(80, Number(incoming.banner_height)))
+        : DEFAULT_DASHBOARD_CONFIG.banner_height,
     sidebar_logo_image: typeof incoming.sidebar_logo_image === 'string' ? incoming.sidebar_logo_image : '',
     login_logo_image: typeof incoming.login_logo_image === 'string' ? incoming.login_logo_image : '',
     login_bg_image: typeof incoming.login_bg_image === 'string' ? incoming.login_bg_image : '',
+    profile_photo_image: typeof incoming.profile_photo_image === 'string' ? incoming.profile_photo_image : '',
     notices: Array.isArray(incoming.notices)
       ? incoming.notices.map((n, i) => ({
           id: n.id || 'n_' + i,
@@ -1305,40 +1312,15 @@ useEffect(() => {
   const sidebarLogoImg = siteConfig?.dashboard_config?.sidebar_logo_image || '';
   const sidebarLogoInputRef = useRef(null);
 
-  const handleSidebarLogoChange = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !file.type.startsWith('image/')) return;
+  // 계정(user_id)별 프로필 사진 맵
+  const profilePhotosByUser = useMemo(() => {
+    const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
+    return raw && typeof raw === 'object' ? raw : {};
+  }, [siteConfig?.dashboard_config?.profile_photos_by_user]);
 
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = async () => {
-      const maxSide = 240;
-      const scale =
-        Math.max(img.width, img.height) > maxSide
-          ? maxSide / Math.max(img.width, img.height)
-          : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const encoded = canvas.toDataURL('image/png');
-
-      // Supabase site_settings에 저장 -> 모든 담당자 PC 실시간 반영
-      await saveSettings({
-        ...siteConfig,
-        dashboard_config: {
-          ...(siteConfig.dashboard_config || {}),
-          sidebar_logo_image: encoded
-        }
-      });
-    };
-    img.src = String(reader.result || '');
-  };
-  reader.readAsDataURL(file);
-};
+  // 본인 계정의 프로필 사진만 조회 (전역 공용 이미지로 모든 계정에 뿌리지 않음)
+  const profilePhotoImg = currentUserId ? (profilePhotosByUser[currentUserId] || '') : '';
+  const profilePhotoInputRef = useRef(null);
 
   // 참여자 관리 정렬 (priorityRules: [{ key, direction }]) - 페이지 이동 시에도 유지
   const [participantSort, setParticipantSort] = useState({ key: 'name', direction: 'asc' });
@@ -1594,10 +1576,16 @@ const allParticipantsRes = await supabase
       ...(nextConfig.dashboard_config?.pm_class_cards_by_user || {})
     };
 
+    const mergedPhotosByUser = {
+      ...(latestRow?.dashboard_config?.profile_photos_by_user || {}),
+      ...(nextConfig.dashboard_config?.profile_photos_by_user || {})
+    };
+
     const mergedDash = {
       ...serverDash,
       ...incomingDash,
       pm_class_cards_by_user: mergedByUser,
+      profile_photos_by_user: mergedPhotosByUser,
       menu_order: orderedMenus
     };
 
@@ -1628,6 +1616,79 @@ const allParticipantsRes = await supabase
     });
     setSavedNotice('설정이 저장되었습니다.');
   };
+
+  const handleProfilePhotoChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+    if (!currentUserId) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const maxSide = 240;
+        const scale =
+          Math.max(img.width, img.height) > maxSide
+            ? maxSide / Math.max(img.width, img.height)
+            : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const encoded = canvas.toDataURL('image/png');
+
+        await saveSettings({
+          ...siteConfig,
+          dashboard_config: {
+            ...(siteConfig.dashboard_config || {}),
+            profile_photos_by_user: {
+              ...(siteConfig.dashboard_config?.profile_photos_by_user || {}),
+              [currentUserId]: encoded
+            }
+          }
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSidebarLogoChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = async () => {
+      const maxSide = 240;
+      const scale =
+        Math.max(img.width, img.height) > maxSide
+          ? maxSide / Math.max(img.width, img.height)
+          : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const encoded = canvas.toDataURL('image/png');
+
+      // Supabase site_settings에 저장 -> 모든 담당자 PC 실시간 반영
+      await saveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          sidebar_logo_image: encoded
+        }
+      });
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+};
 
   const resolveParticipantName = (record) => {
     if (record?.participant_id) {
@@ -3034,16 +3095,37 @@ const allParticipantsRes = await supabase
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
-  <div className="sidebar-circle-avatar" aria-hidden="true">
-  <svg viewBox="0 0 64 64" width="100%" height="100%" fill="none">
-    <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
-    <path
-      d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
-      fill="currentColor"
-      fillOpacity="0.9"
-    />
-  </svg>
-</div>
+  <input
+    ref={profilePhotoInputRef}
+    type="file"
+    accept="image/*"
+    hidden
+    onChange={handleProfilePhotoChange}
+  />
+  <div
+    className="sidebar-circle-avatar"
+    aria-label="프로필 사진 변경"
+    title="클릭하여 프로필 사진 변경"
+    onClick={() => profilePhotoInputRef.current?.click()}
+    style={{ cursor: 'pointer' }}
+  >
+    {profilePhotoImg ? (
+      <img
+        src={profilePhotoImg}
+        alt={currentUserName}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+      />
+    ) : (
+      <svg viewBox="0 0 64 64" width="100%" height="100%" fill="none">
+        <circle cx="32" cy="22" r="10.5" fill="currentColor" fillOpacity="0.9" />
+        <path
+          d="M8 60C10.2 45.8 19.8 36.5 32 36.5C44.2 36.5 53.8 45.8 56 60C49.2 62.6 40.8 64 32 64C23.2 64 14.8 62.6 8 60Z"
+          fill="currentColor"
+          fillOpacity="0.9"
+        />
+      </svg>
+    )}
+  </div>
   <div className="user-info">
     <b>{currentUserName}</b>
     <small>{currentUserRole}</small>
@@ -3138,6 +3220,8 @@ const allParticipantsRes = await supabase
               currentUserEmail={session?.user?.email || ''}
               siteConfig={siteConfig}
               onSaveSettings={saveSettings}
+              profilePhotoImg={profilePhotoImg}
+              profilePhotosByUser={profilePhotosByUser}
             />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
@@ -4264,7 +4348,7 @@ const allParticipantsRes = await supabase
   );
 }
 
-function DashboardEditForm({ dashConfig, onSave, notice }) {
+function DashboardEditForm({ dashConfig, onSave, onPreviewBannerHeight, notice }) {
   const [draft, setDraft] = useState(() => normalizeDashboardConfig(dashConfig));
   const [activeCardTab, setActiveCardTab] = useState('notices');
   const [newCohortName, setNewCohortName] = useState('');
@@ -4398,13 +4482,37 @@ function DashboardEditForm({ dashConfig, onSave, notice }) {
             <input type="file" accept="image/*" onChange={handleBannerFileChange} />
           </label>
           <label className="wide">
-            또는 이미지 주소(URL) 직접 입력
-            <input
-              type="text"
-              placeholder="https://example.com/banner.jpg"
-              value={draft.banner_image || ''}
-              onChange={(e) => setDraft({ ...draft, banner_image: e.target.value })}
-            />
+            상단 배너 세로폭 실시간 조절 ({draft.banner_height ?? 120}px)
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px' }}>
+              <input
+                type="range"
+                min={80}
+                max={360}
+                step={4}
+                value={draft.banner_height ?? 120}
+                onChange={(e) => {
+                  const nextH = Number(e.target.value);
+                  setDraft((prev) => ({ ...prev, banner_height: nextH }));
+                  onPreviewBannerHeight?.(nextH);
+                }}
+                style={{ flex: 1, cursor: 'pointer' }}
+              />
+              <input
+                type="number"
+                min={80}
+                max={360}
+                step={1}
+                value={draft.banner_height ?? 120}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  const clamped = Number.isFinite(raw) ? Math.min(360, Math.max(80, raw)) : 120;
+                  setDraft((prev) => ({ ...prev, banner_height: clamped }));
+                  onPreviewBannerHeight?.(clamped);
+                }}
+                style={{ width: '84px', textAlign: 'right' }}
+              />
+              <span>px</span>
+            </div>
           </label>
           {draft.banner_image && (
             <div className="wide banner-preview-box">
@@ -4971,6 +5079,26 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   const activeRecruit = dashConfig.recruit_cohorts?.[selectedCohort] || { short: '', mid: '', long: '' };
   const hasBannerImage = Boolean(dashConfig.banner_image);
 
+  const [bannerHeight, setBannerHeight] = useState(
+    () => normalizeDashboardConfig(siteConfig?.dashboard_config).banner_height
+  );
+
+  useEffect(() => {
+    setBannerHeight(normalizeDashboardConfig(siteConfig?.dashboard_config).banner_height);
+  }, [siteConfig?.dashboard_config?.banner_height]);
+
+  const handleCommitBannerHeight = (nextHeight) => {
+    const clamped = Math.min(360, Math.max(80, Number(nextHeight) || 120));
+    setBannerHeight(clamped);
+    onSaveSettings?.({
+      ...siteConfig,
+      dashboard_config: {
+        ...dashConfig,
+        banner_height: clamped
+      }
+    });
+  };
+
   const [selectedChartYear, setSelectedChartYear] = useState('all');
 const [hoveredCohort, setHoveredCohort] = useState(null);
 
@@ -5033,15 +5161,16 @@ const [hoveredCohort, setHoveredCohort] = useState(null);
     <>
       <div
         className={'welcome ' + (hasBannerImage ? 'has-banner-image' : '')}
-        style={
-          hasBannerImage
+        style={{
+          minHeight: `${bannerHeight}px`,
+          ...(hasBannerImage
             ? {
                 backgroundImage: `linear-gradient(90deg, rgba(15, 23, 42, 0.78) 0%, rgba(15, 23, 42, 0.45) 60%, rgba(15, 23, 42, 0.25) 100%), url(${dashConfig.banner_image})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center'
               }
-            : undefined
-        }
+            : {})
+        }}
       >
         <div>
           <p className="eyebrow">TEAM OVERVIEW</p>
@@ -5082,6 +5211,7 @@ const [hoveredCohort, setHoveredCohort] = useState(null);
         <DashboardEditForm
           dashConfig={dashConfig}
           notice={notice}
+          onPreviewBannerHeight={setBannerHeight}
           onSave={(nextDash) => {
             onSaveSettings({
               ...siteConfig,
@@ -10621,8 +10751,10 @@ function ManagerBoardSection({
   currentUserRole = '매니저',
   currentUserId = null,
   currentUserEmail = '',
-  siteConfig,
-  onSaveSettings
+  siteConfig = null,
+  onSaveSettings = null,
+  profilePhotoImg = '',
+  profilePhotosByUser = {}
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -10664,6 +10796,57 @@ function ManagerBoardSection({
   const [lightboxSrc, setLightboxSrc] = useState(null);
 
   const actorKey = currentUserId || currentUserName || '매니저';
+
+  const photosMap = useMemo(() => {
+    if (profilePhotosByUser && typeof profilePhotosByUser === 'object') {
+      return profilePhotosByUser;
+    }
+    const cfgMap = siteConfig?.dashboard_config?.profile_photos_by_user;
+    return cfgMap && typeof cfgMap === 'object' ? cfgMap : {};
+  }, [profilePhotosByUser, siteConfig?.dashboard_config?.profile_photos_by_user]);
+
+  // 1) 왼쪽 '담당 매니저' 칸의 각 매니저 프로필 사진 조회
+  const getManagerRowPhoto = (mgr) => {
+    if (!mgr) return '';
+    if (mgr.user_id && photosMap[mgr.user_id]) {
+      return photosMap[mgr.user_id];
+    }
+    const isSelf =
+      (mgr.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) ||
+      (mgr.email &&
+        currentUserEmail &&
+        String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()) ||
+      stripRolePrefix(mgr.name).trim() === stripRolePrefix(currentUserName).trim();
+
+    if (isSelf && profilePhotoImg) {
+      return profilePhotoImg;
+    }
+    return '';
+  };
+
+  // 2) 게시글 / 댓글 / 답글 작성자의 프로필 사진 조회
+  const getAuthorPhoto = (item) => {
+    if (!item) return '';
+    if (item.author_avatar) return item.author_avatar;
+
+    if (item.author_id && photosMap[item.author_id]) {
+      return photosMap[item.author_id];
+    }
+
+    if (isOwnedByMe(item) && profilePhotoImg) {
+      return profilePhotoImg;
+    }
+
+    const cleanAuthorName = stripRolePrefix(item.author_name).trim();
+    const matchedMgr = (managers || []).find(
+      (m) => stripRolePrefix(m.name).trim() === cleanAuthorName
+    );
+    if (matchedMgr?.user_id && photosMap[matchedMgr.user_id]) {
+      return photosMap[matchedMgr.user_id];
+    }
+
+    return '';
+  };
 
   const isOwnedByMe = (item) => {
     if (!item) return false;
@@ -10870,6 +11053,7 @@ useEffect(() => {
         author_id: currentUserId || '',
         author_name: currentUserName,
         author_role: currentUserRole,
+        author_avatar: profilePhotoImg || '',
         content: cleanText,
         images: newImages,
         reactions: {},
@@ -11638,7 +11822,7 @@ useEffect(() => {
                 {displayManagers.map((mgr) => (
                   <div key={mgr.id} className="board-manager-row">
                     <div className="board-manager-info">
-                      <BoardCircleAvatar name={mgr.name} role={mgr.role} size="small" />
+                      <BoardCircleAvatar name={mgr.name} role={mgr.role} size="small" photoUrl={getManagerRowPhoto(mgr)} />
                       <div className="board-manager-text">
                         <b>{mgr.name}</b>
                         <small>{mgr.role}</small>
@@ -11664,8 +11848,8 @@ useEffect(() => {
           <section className="panel board-composer-card">
             <form onSubmit={handleCreatePost}>
               <div className="board-composer-top">
-                <BoardCircleAvatar name={currentUserName} role={currentUserRole} />
-
+                <BoardCircleAvatar name={currentUserName} role={currentUserRole} photoUrl={profilePhotoImg}
+                />
                 <div className="board-composer-main">
                   <div className="board-composer-author">
                     <b>{currentUserName}</b>
@@ -11771,7 +11955,7 @@ useEffect(() => {
                     {/* 글 상단: 동그란 프로필 + 이름 + 역할 + 시간 */}
                     <div className="board-post-header">
                       <div className="board-post-author-wrap">
-                        <BoardCircleAvatar name={post.author_name} role={post.author_role} />
+                        <BoardCircleAvatar name={post.author_name} role={post.author_role} photoUrl={getAuthorPhoto(post)} />
                         <div className="board-author-meta">
                           <div className="board-author-name-row">
                             <b className="board-author-name">{post.author_name}</b>
@@ -11973,7 +12157,7 @@ useEffect(() => {
                             return (
                               <div key={cmt.id} className="board-comment-thread">
                                 <div className="board-comment-row">
-                                  <BoardCircleAvatar name={cmt.author_name} role={cmt.author_role} size="small" />
+                                  <BoardCircleAvatar name={cmt.author_name} role={cmt.author_role} size="small" photoUrl={getAuthorPhoto(cmt)} />
 
                                   <div className="board-comment-bubble">
                                     <div className="board-comment-head">
@@ -12149,7 +12333,7 @@ useEffect(() => {
                                                 size={15}
                                                 className="board-reply-branch-icon"
                                               />
-                                              <BoardCircleAvatar name={rp.author_name} role={rp.author_role} size="tiny" />
+                                              <BoardCircleAvatar name={rp.author_name} role={rp.author_role} size="tiny" photoUrl={getAuthorPhoto(rp)} />
 
                                               <div className="board-comment-bubble is-reply">
                                                 <div className="board-comment-head">
@@ -12484,7 +12668,7 @@ useEffect(() => {
                           className="board-new-comment-form"
                           onSubmit={(e) => handleAddComment(post, e)}
                         >
-                          <BoardCircleAvatar name={currentUserName} role={currentUserRole} size="small" />
+                          <BoardCircleAvatar name={currentUserName} role={currentUserRole} size="small" photoUrl={profilePhotoImg} />
                           <input
                             type="text"
                             placeholder="댓글을 입력하세요..."
