@@ -52,7 +52,7 @@
 
   --radius-panel: 8px;
   --radius-control: 4px;
-  --sidebar-w: 236px;
+  --sidebar-w: 286px;
   --control-h: 42px;
 }
 
@@ -7497,4 +7497,174 @@ tbody tr:hover .fu-name-hover-item {
 .linkage-rate-card svg circle.linkage-donut-progress,
 .linkage-rate-card svg circle:last-of-type {
   stroke: #2563eb !important;
+  
+}
+.board-reaction-total-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.board-reaction-total-btn:hover {
+  background: #eef2ff;
+  border-color: #93c5fd;
+}
+
+.board-reaction-total-btn b {
+  color: #1d4ed8;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-noti-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.board-noti-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.board-noti-item:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.board-noti-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.board-noti-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.board-noti-badge.is-reaction {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.board-noti-badge.is-reply {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.board-noti-time {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.board-noti-preview {
+  margin: 0;
+  font-size: 12.5px;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-reaction-modal {
+  width: min(460px, 92vw);
+  padding: 18px 20px;
+}
+
+.board-reaction-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.board-reaction-breakdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.board-reaction-breakdown-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.board-reaction-breakdown-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.board-reaction-breakdown-emoji {
+  font-size: 17px;
+}
+
+.board-reaction-breakdown-count {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.board-reaction-breakdown-users {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.board-reaction-user-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  color: #1e293b;
+}
+/* === 사이드바 게시판 버튼 옆 'OO초/분/시간 전' 실시간 배지 === */
+.sidebar .nav-item .nav-board-ago-badge {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 1.3;
+  white-space: nowrap;
+  background-color: #dbeafe !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #93c5fd !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar .nav-item.active .nav-board-ago-badge {
+  background-color: rgba(255, 255, 255, 0.25) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.5) !important;
 }

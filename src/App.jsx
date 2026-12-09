@@ -11,6 +11,7 @@ import {
   MessageSquareText,
   MessageSquare,
   MessageCircle,
+  Heart,
   Image as ImageIcon,
   Send,
   CornerDownRight,
@@ -975,8 +976,47 @@ const extractScheduleManagers = (schedule) => {
   return [];
 };
 
+const VALID_PAGE_IDS = [
+  'dashboard',
+  'schedules',
+  'participants',
+  'attendance',
+  'consultations',
+  'followups',
+  'guides',
+  'board',
+  'managers',
+  'stats',
+  'settings'
+];
+
+// 사이드바 게시판 버튼 옆 'OO초/분/시간 전' 표시용 포맷터 (24시간 이내만 표시)
+const formatSidebarBoardAgo = (isoStr, nowMs = Date.now()) => {
+  if (!isoStr) return '';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return '';
+  const diffSec = Math.max(1, Math.floor((nowMs - dt.getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}초 전`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}분 전`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}시간 전`;
+  return '';
+};
+
+const getInitialPage = () => {
+  try {
+    const hashPage = window.location.hash.replace(/^#\/?/, '').trim();
+    if (VALID_PAGE_IDS.includes(hashPage)) return hashPage;
+    const saved = localStorage.getItem('cheongdoji_active_page');
+    if (VALID_PAGE_IDS.includes(saved)) return saved;
+  } catch (_) {}
+  return 'dashboard';
+};
+
 function App() {
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(getInitialPage);
+  const [pageRefreshKey, setPageRefreshKey] = useState(0);
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [managerPresence, setManagerPresence] = useState({}); 
@@ -1300,6 +1340,104 @@ useEffect(() => {
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [month, setMonth] = useState(new Date());
+
+  // 게시판 최신 글 작성 시각 및 사이드바 배지 실시간 갱신
+  const [latestBoardPostAt, setLatestBoardPostAt] = useState(null);
+  const [boardBadgeNow, setBoardBadgeNow] = useState(() => Date.now());
+
+  const fetchLatestBoardPostTime = async () => {
+    if (!supabase) {
+      try {
+        const raw = localStorage.getItem(BOARD_LOCAL_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const sorted = [...parsed].sort(
+            (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+          );
+          setLatestBoardPostAt(sorted[0]?.created_at || null);
+        }
+      } catch (_) {}
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('manager_board_posts')
+      .select('created_at')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!error && data?.created_at) {
+      setLatestBoardPostAt(data.created_at);
+    } else if (error) {
+      // 테이블 미생성 시 로컬 스토리지 폴백 확인
+      try {
+        const raw = localStorage.getItem(BOARD_LOCAL_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setLatestBoardPostAt(parsed[0]?.created_at || null);
+        }
+      } catch (_) {}
+    }
+  };
+
+  useEffect(() => {
+    if (!authReady) return;
+    fetchLatestBoardPostTime();
+
+    if (!supabase) return;
+    const boardChannel = supabase
+      .channel('sidebar-board-latest-watch')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'manager_board_posts' },
+        () => fetchLatestBoardPostTime()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(boardChannel);
+    };
+  }, [authReady, supabase]);
+
+  useEffect(() => {
+    if (!latestBoardPostAt) return;
+    const timer = setInterval(() => {
+      setBoardBadgeNow(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [latestBoardPostAt]);
+
+  const sidebarBoardBadgeText = useMemo(
+    () => formatSidebarBoardAgo(latestBoardPostAt, boardBadgeNow),
+    [latestBoardPostAt, boardBadgeNow]
+  );
+
+  const sidebarMenuBadges = useMemo(() => {
+    // 1. 참여자 관리: 데이터베이스 인원수
+    const participantCount = (rows.participants || []).length;
+
+    // 2. 사후연계: 연계 건수
+    const linkageCount = (rows.consultations || []).filter((c) => {
+      const meta = parseLinkageMeta(c);
+      return meta.completed || (meta.programs && meta.programs.length > 0);
+    }).length;
+
+    // 3. 담당자 관리: 현재 온라인 상태인 담당자 수
+    const onlineManagerCount = (rows.managers || []).filter(
+      (m) => Boolean(m.is_logged_in)
+    ).length;
+
+    return {
+      participants: `${participantCount}명`,
+      consultations: `${linkageCount}건`,
+      managers: `${onlineManagerCount}명 로그인`
+    };
+  }, [
+    rows.participants,
+    rows.consultations,
+    rows.managers
+  ]);
 
   // 열 일괄 정렬 패널 토글 (닫아도 설정값 유지)
   const [batchSortOpen, setBatchSortOpen] = useState({
@@ -2657,7 +2795,14 @@ const allParticipantsRes = await supabase
   useEffect(() => {
     if (page !== 'settings' && siteConfig.hidden_menus?.includes(page)) {
       setPage('dashboard');
+      return;
     }
+    try {
+      localStorage.setItem('cheongdoji_active_page', page);
+      if (window.location.hash !== `#${page}`) {
+        window.history.replaceState(null, '', `#${page}`);
+      }
+    } catch (_) {}
   }, [page, siteConfig.hidden_menus]);
 
   const groupedManagers = useMemo(() => {
@@ -3075,23 +3220,108 @@ const allParticipantsRes = await supabase
 </div>
         <div className="nav-caption">WORKSPACE</div>
         <nav>
-          {visibleNav.map(([id, defaultLabel, Icon]) => (
-            <button
-              key={id}
-              className={'nav-item ' + (page === id ? 'active' : '')}
-              onClick={() => {
-                setPage(id);
-                setQuery('');
-                setSavedNotice('');
-                resetRowSelection();
-                setMobileNav(false);
-              }}
-            >
-              <Icon size={18} />
-              <span>{getMenuLabel(id, defaultLabel)}</span>
-              {id === 'schedules' && <span className="nav-dot" />}
-            </button>
-          ))}
+          {visibleNav.map(([id, defaultLabel, Icon]) => {
+            const badgeText =
+              id === 'schedules' || id === 'followups'
+                ? ''
+                : id === 'board'
+                ? sidebarBoardBadgeText
+                : sidebarMenuBadges[id];
+
+            const isManagersBadge = id === 'managers';
+            const isParticipantsBadge = id === 'participants';
+            const isLinkageBadge = id === 'consultations' || id === 'linkage';
+            const isBoardBadge = id === 'board';
+
+            // 메뉴별 배지 색상 구성
+            const badgeStyle = isManagersBadge
+              ? {
+                  backgroundColor: '#dcfce7',
+                  color: '#15803d',
+                  border: '1px solid #86efac',
+                  boxShadow: 'none'
+                }
+              : isParticipantsBadge
+              ? {
+                  backgroundColor: '#fdf2f2',
+                  color: '#b91c1c',
+                  border: '1px solid #fecaca',
+                  boxShadow: 'none'
+                }
+              : isLinkageBadge
+              ? {
+                  backgroundColor: '#e0f2fe',
+                  color: '#0369a1',
+                  border: '1px solid #7dd3fc',
+                  boxShadow: 'none'
+                }
+              : isBoardBadge
+              ? {
+                  backgroundColor: '#f3e8ff',
+                  color: '#6b21a8',
+                  border: '1px solid #d8b4fe',
+                  boxShadow: 'none'
+                }
+              : {
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  border: '1px solid #1d4ed8',
+                  boxShadow: '0 1px 2px rgba(37, 99, 235, 0.25)'
+                };
+
+            return (
+              <button
+                key={id}
+                className={'nav-item ' + (page === id ? 'active' : '')}
+                onClick={() => {
+                  if (page === id) {
+                    setPageRefreshKey((prev) => prev + 1);
+                    load(currentUserId);
+                  } else {
+                    setPage(id);
+                  }
+                  setQuery('');
+                  setSavedNotice('');
+                  resetRowSelection();
+                  setMobileNav(false);
+                }}
+              >
+                <Icon size={18} />
+                <span>{getMenuLabel(id, defaultLabel)}</span>
+                {badgeText && (
+                  <span
+                    style={{
+                      marginLeft: 'auto',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      lineHeight: 1.3,
+                      whiteSpace: 'nowrap',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      ...badgeStyle
+                    }}
+                  >
+                    {isManagersBadge && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: '#22c55e',
+                          flexShrink: 0
+                        }}
+                      />
+                    )}
+                    <span>{badgeText}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
         <div className="sidebar-bottom">
           <div className="user-chip">
@@ -3153,6 +3383,7 @@ const allParticipantsRes = await supabase
             {siteConfig.brand_title || '청도지 WORKSPACE'} <span>/</span> <b>{pageTitle}</b>
           </div>
           <div className="top-actions">
+            <PatchNotesBadge siteConfig={siteConfig} onSaveSettings={saveSettings} />
             <span className="live">
               <i /> 실시간 동기화
             </span>
@@ -3172,6 +3403,7 @@ const allParticipantsRes = await supabase
             </div>
           )}
 
+          <div key={`${page}-${pageRefreshKey}`}>
           {page === 'dashboard' ? (
             <Dashboard
               rows={rows}
@@ -3222,6 +3454,7 @@ const allParticipantsRes = await supabase
               onSaveSettings={saveSettings}
               profilePhotoImg={profilePhotoImg}
               profilePhotosByUser={profilePhotosByUser}
+              onBoardUpdated={fetchLatestBoardPostTime}
             />
           ) : page === 'participants' ? (
             <ParticipantManagementSection
@@ -3566,7 +3799,7 @@ const allParticipantsRes = await supabase
               />
             </>
           )}
-
+</div>
 
           {loading && (
             <div className="loading">
@@ -8409,6 +8642,439 @@ function LinkageManagementSection({
   );
 }
 
+function PatchNotesBadge({ siteConfig, onSaveSettings }) {
+  const storageKey = 'cheongdoji_patch_notes_v1';
+
+  const savedSections = useMemo(() => {
+    const cfgList = siteConfig?.dashboard_config?.patch_notes;
+    if (Array.isArray(cfgList) && cfgList.length > 0) return cfgList;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return [
+      {
+        id: 'patch_init_1',
+        version: 'v1.0',
+        date: today,
+        content: '청도지 WORKSPACE 주요 기능이 업데이트되었습니다.'
+      }
+    ];
+  }, [siteConfig?.dashboard_config?.patch_notes]);
+
+  const [sections, setSections] = useState(savedSections);
+  const [draftSections, setDraftSections] = useState(savedSections);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const closeTimerRef = useRef(null);
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const handleMouseEnter = () => {
+    clearCloseTimer();
+    setOpen(true);
+  };
+
+  const handleMouseLeave = () => {
+    if (editing) return;
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setOpen(false);
+    }, 220);
+  };
+
+  useEffect(() => () => clearCloseTimer(), []);
+
+  useEffect(() => {
+    setSections(savedSections);
+    if (!editing) {
+      setDraftSections(savedSections);
+    }
+  }, [savedSections, editing]);
+
+  const persistSections = async (nextList) => {
+    const cleaned = nextList.map((item, idx) => ({
+      id: item.id || `patch_${Date.now()}_${idx}`,
+      version: String(item.version || '').trim() || `v1.${nextList.length - idx}`,
+      date: String(item.date || '').trim() || today,
+      content: String(item.content || '').trim()
+    }));
+
+    setSections(cleaned);
+    setDraftSections(cleaned);
+
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(cleaned));
+    } catch (_) {}
+
+    if (onSaveSettings && siteConfig) {
+      await onSaveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          patch_notes: cleaned
+        }
+      });
+    }
+  };
+
+  // 새 패치노트 섹션을 맨 위에 쌓는 핸들러
+  const handleAddSection = () => {
+    const newSection = {
+      id: `patch_${Date.now()}`,
+      version: '',
+      date: today,
+      content: ''
+    };
+    const next = [newSection, ...(editing ? draftSections : sections)];
+    setDraftSections(next);
+    setEditing(true);
+  };
+
+  const handleFieldChange = (id, field, value) => {
+    setDraftSections((prev) =>
+      prev.map((sec) => (sec.id === id ? { ...sec, [field]: value } : sec))
+    );
+  };
+
+  const handleDeleteSection = (id) => {
+    setDraftSections((prev) => prev.filter((sec) => sec.id !== id));
+  };
+
+  const handleSave = async (e) => {
+    e?.preventDefault?.();
+    e?.stopPropagation?.();
+    await persistSections(draftSections);
+    setEditing(false);
+  };
+
+  return (
+    <div
+      style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          clearCloseTimer();
+          setOpen((prev) => !prev);
+        }}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '5px',
+          padding: '5px 11px',
+          borderRadius: '999px',
+          border: '1px solid #cbd5e1',
+          backgroundColor: open ? '#eff6ff' : '#f8fafc',
+          color: open ? '#1d4ed8' : '#334155',
+          fontSize: '12.5px',
+          fontWeight: 700,
+          cursor: 'pointer',
+          lineHeight: 1.2
+        }}
+      >
+        <Sparkles size={13} />
+        <span>패치노트</span>
+      </button>
+
+      {open && (
+        <div
+          onMouseEnter={handleMouseEnter}
+          onMouseLeave={handleMouseLeave}
+          style={{
+            position: 'absolute',
+            top: '100%',
+            right: 0,
+            paddingTop: '8px',
+            zIndex: 100
+          }}
+        >
+          <div
+            style={{
+              width: '400px',
+              maxWidth: '90vw',
+              maxHeight: '72vh',
+              display: 'flex',
+              flexDirection: 'column',
+              backgroundColor: '#ffffff',
+              border: '1px solid #cbd5e1',
+              borderRadius: '12px',
+              boxShadow: '0 12px 28px rgba(15, 23, 42, 0.16)',
+              padding: '14px 16px',
+              textAlign: 'left'
+            }}
+          >
+            {/* 헤더 영역 */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingBottom: '8px',
+                marginBottom: '10px',
+                borderBottom: '1px solid #e2e8f0',
+                gap: '8px'
+              }}
+            >
+              <strong style={{ fontSize: '13.5px', color: '#0f172a' }}>
+                업데이트 패치노트 ({sections.length})
+              </strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <button
+                  type="button"
+                  onClick={handleAddSection}
+                  style={{
+                    border: '1px solid #93c5fd',
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    borderRadius: '6px',
+                    padding: '3px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px'
+                  }}
+                >
+                  <Plus size={12} /> 패치노트 추가
+                </button>
+                {!editing && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearCloseTimer();
+                      setDraftSections(sections);
+                      setEditing(true);
+                    }}
+                    style={{
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      borderRadius: '6px',
+                      padding: '3px 8px',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px'
+                    }}
+                  >
+                    <Pencil size={11} /> 수정
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="패치노트 닫기"
+                  onClick={() => {
+                    clearCloseTimer();
+                    setEditing(false);
+                    setOpen(false);
+                  }}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#64748b',
+                    cursor: 'pointer',
+                    padding: '2px',
+                    display: 'inline-flex',
+                    alignItems: 'center'
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            {/* 섹션 목록 본문 (쌓이는 구조, 스크롤 지원) */}
+            <div
+              style={{
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                paddingRight: '2px'
+              }}
+            >
+              {(editing ? draftSections : sections).map((sec, idx) => (
+                <div
+                  key={sec.id || idx}
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '9px',
+                    padding: '10px 12px',
+                    backgroundColor: idx === 0 ? '#f8fafc' : '#ffffff'
+                  }}
+                >
+                  {editing ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <input
+                          type="text"
+                          placeholder="버전/제목 (예: v1.2)"
+                          value={sec.version || ''}
+                          onChange={(e) => handleFieldChange(sec.id, 'version', e.target.value)}
+                          style={{
+                            flex: 1,
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            padding: '4px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1'
+                          }}
+                        />
+                        <input
+                          type="date"
+                          value={sec.date || ''}
+                          onChange={(e) => handleFieldChange(sec.id, 'date', e.target.value)}
+                          style={{
+                            fontSize: '12px',
+                            padding: '4px 6px',
+                            borderRadius: '6px',
+                            border: '1px solid #cbd5e1'
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSection(sec.id)}
+                          title="이 패치노트 삭제"
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#dc2626',
+                            cursor: 'pointer',
+                            padding: '3px',
+                            display: 'inline-flex'
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <textarea
+                        rows={3}
+                        placeholder="업데이트 내용을 입력하세요..."
+                        value={sec.content || ''}
+                        onChange={(e) => handleFieldChange(sec.id, 'content', e.target.value)}
+                        style={{
+                          width: '100%',
+                          fontSize: '12.5px',
+                          lineHeight: 1.5,
+                          padding: '7px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #3b82f6',
+                          resize: 'vertical',
+                          boxSizing: 'border-box'
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          marginBottom: '5px',
+                          gap: '8px'
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            color: '#1e40af',
+                            backgroundColor: '#dbeafe',
+                            padding: '2px 8px',
+                            borderRadius: '999px'
+                          }}
+                        >
+                          {sec.version || '업데이트'}
+                        </span>
+                        <span style={{ fontSize: '11.5px', color: '#64748b' }}>{sec.date}</span>
+                      </div>
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: '12.5px',
+                          lineHeight: 1.55,
+                          color: '#334155',
+                          whiteSpace: 'pre-line'
+                        }}
+                      >
+                        {sec.content || '내용 없음'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {editing && (
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '6px',
+                  marginTop: '10px',
+                  paddingTop: '8px',
+                  borderTop: '1px solid #e2e8f0'
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSections(sections);
+                    setEditing(false);
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: '12px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#475569',
+                    cursor: 'pointer'
+                  }}
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  style={{
+                    padding: '4px 12px',
+                    fontSize: '12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: '#2563eb',
+                    color: '#ffffff',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  저장
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PageHelpBadge({
   helpKey = 'default',
   title = '도움말',
@@ -10693,6 +11359,41 @@ function normalizeBoardPost(raw) {
     }
   });
 
+  // 공용 커스텀 공감(custom_*) 카운트 배열 보존
+  Object.keys(reactions).forEach((k) => {
+    if (k.startsWith('custom_') && Array.isArray(reactions[k])) {
+      normalizedReactions[k] = reactions[k];
+    }
+  });
+
+  // 커스텀 공감 목록 보존
+  const customReactions = Array.isArray(reactions.__customMeta)
+    ? reactions.__customMeta.filter((item) => item && item.key && item.label)
+    : [];
+  customReactions.forEach(({ key }) => {
+    normalizedReactions[key] = Array.isArray(reactions[key]) ? reactions[key] : [];
+  });
+  normalizedReactions.__customMeta = customReactions;
+
+  const normalizeReplyNode = (rp, rIdx = 0) => ({
+    id: rp.id || `rep_${rIdx}_${Date.now()}`,
+    author_id: rp.author_id || '',
+    author_name: rp.author_name || '매니저',
+    author_role: rp.author_role || '',
+    content: rp.content || '',
+    images: Array.isArray(rp.images)
+      ? rp.images.filter(Boolean)
+      : rp.image_url
+      ? [rp.image_url]
+      : [],
+    likes: Array.isArray(rp.likes) ? rp.likes : [],
+    created_at: rp.created_at || new Date().toISOString(),
+    updated_at: rp.updated_at || null,
+    replies: Array.isArray(rp.replies)
+      ? rp.replies.map((child, cIdx) => normalizeReplyNode(child, cIdx))
+      : []
+  });
+
   const comments = Array.isArray(raw?.comments)
     ? raw.comments.map((c, idx) => ({
         id: c.id || `cmt_${idx}_${Date.now()}`,
@@ -10705,23 +11406,11 @@ function normalizeBoardPost(raw) {
           : c.image_url
           ? [c.image_url]
           : [],
+        likes: Array.isArray(c.likes) ? c.likes : [],
         created_at: c.created_at || new Date().toISOString(),
         updated_at: c.updated_at || null,
         replies: Array.isArray(c.replies)
-          ? c.replies.map((rp, rIdx) => ({
-              id: rp.id || `rep_${rIdx}_${Date.now()}`,
-              author_id: rp.author_id || '',
-              author_name: rp.author_name || '매니저',
-              author_role: rp.author_role || '',
-              content: rp.content || '',
-              images: Array.isArray(rp.images)
-                ? rp.images.filter(Boolean)
-                : rp.image_url
-                ? [rp.image_url]
-                : [],
-              created_at: rp.created_at || new Date().toISOString(),
-              updated_at: rp.updated_at || null
-            }))
+          ? c.replies.map((rp, rIdx) => normalizeReplyNode(rp, rIdx))
           : []
       }))
     : [];
@@ -10740,6 +11429,7 @@ function normalizeBoardPost(raw) {
     content: raw?.content || '',
     images,
     reactions: normalizedReactions,
+    custom_reactions: customReactions,
     comments,
     created_at: raw?.created_at || new Date().toISOString(),
     updated_at: raw?.updated_at || null
@@ -10753,10 +11443,11 @@ function ManagerBoardSection({
   currentUserRole = '매니저',
   currentUserId = null,
   currentUserEmail = '',
-  siteConfig = null,
-  onSaveSettings = null,
+  siteConfig,
+  onSaveSettings,
   profilePhotoImg = '',
-  profilePhotosByUser = {}
+  profilePhotosByUser = {},
+  onBoardUpdated
 }) {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -10796,6 +11487,52 @@ function ManagerBoardSection({
 
   // 이미지 확대 라이트박스
   const [lightboxSrc, setLightboxSrc] = useState(null);
+
+  // 전 게시글 공용 커스텀 공감 목록 (siteConfig + localStorage 동기화)
+  const [sharedCustomReactions, setSharedCustomReactions] = useState(() => {
+    const fromConfig = siteConfig?.dashboard_config?.board_custom_reactions;
+    if (Array.isArray(fromConfig)) return fromConfig;
+    try {
+      const saved = localStorage.getItem('cheongdoji_board_custom_reactions_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
+
+  useEffect(() => {
+    const fromConfig = siteConfig?.dashboard_config?.board_custom_reactions;
+    if (Array.isArray(fromConfig)) {
+      setSharedCustomReactions(fromConfig);
+      try {
+        localStorage.setItem('cheongdoji_board_custom_reactions_v1', JSON.stringify(fromConfig));
+      } catch (_) {}
+    }
+  }, [siteConfig?.dashboard_config?.board_custom_reactions]);
+
+  const persistSharedCustomReactions = async (nextList) => {
+    setSharedCustomReactions(nextList);
+    try {
+      localStorage.setItem('cheongdoji_board_custom_reactions_v1', JSON.stringify(nextList));
+    } catch (_) {}
+    if (onSaveSettings && siteConfig) {
+      await onSaveSettings({
+        ...siteConfig,
+        dashboard_config: {
+          ...(siteConfig.dashboard_config || {}),
+          board_custom_reactions: nextList
+        }
+      });
+    }
+  };
+
+  // 커스텀 공감 추가 모달 상태
+  const [customReactionTargetPost, setCustomReactionTargetPost] = useState(null);
+  const [customReactionName, setCustomReactionName] = useState('');
+  const [customReactionImage, setCustomReactionImage] = useState('');
+  const customReactionFileRef = useRef(null);
 
   const actorKey = currentUserId || currentUserName || '매니저';
 
@@ -10929,28 +11666,37 @@ useEffect(() => {
   const channel = supabase
     .channel('realtime-manager-board-posts')
     .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: BOARD_TABLE },
-          (payload) => {
-            if (!payload.new) return;
-            const updated = normalizeBoardPost(payload.new);
-            setPosts((prev) =>
-              prev.map((p) => {
-                if (p.id !== updated.id) return p;
-                const keepImages =
-                  updated.images && updated.images.length > 0
-                    ? updated.images
-                    : Array.isArray(p.images)
-                    ? p.images
-                    : [];
-                return { ...updated, images: keepImages };
-              })
-            );
-          }
-        )
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: BOARD_TABLE },
+      (payload) => {
+        if (!payload.new) return;
+        const created = normalizeBoardPost(payload.new);
+        setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
+      }
+    )
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: BOARD_TABLE },
+      (payload) => {
+        if (!payload.new) return;
+        const updated = normalizeBoardPost(payload.new);
+        setPosts((prev) =>
+          prev.map((p) => {
+            if (p.id !== updated.id) return p;
+            const keepImages =
+              updated.images && updated.images.length > 0
+                ? updated.images
+                : Array.isArray(p.images)
+                ? p.images
+                : [];
+            return { ...updated, images: keepImages };
+          })
+        );
+      }
+    )
+    .on(
+      'postgres_changes',
+      { event: 'DELETE', schema: 'public', table: BOARD_TABLE },
       (payload) => {
         if (!payload.new) return;
         const updated = normalizeBoardPost(payload.new);
@@ -11222,6 +11968,151 @@ useEffect(() => {
     }
   };
 
+  // 커스텀 공감 생성 및 즉시 1회 공감 반영
+  const handleSelectCustomReactionImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const size = 96;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        setCustomReactionImage(canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  // 새 커스텀 공감 추가 -> 모든 게시글에 공통 적용 + 누른 게시글 즉시 1회 공감
+  const handleCreateCustomReaction = async (e) => {
+    e.preventDefault();
+    const cleanLabel = customReactionName.trim();
+    if (!cleanLabel || !customReactionImage) return;
+
+    const newKey = `custom_${Date.now()}`;
+    const newItem = {
+      key: newKey,
+      label: cleanLabel,
+      image: customReactionImage,
+      created_by: currentUserName
+    };
+
+    const targetPost = customReactionTargetPost;
+    setCustomReactionTargetPost(null);
+    setCustomReactionName('');
+    setCustomReactionImage('');
+
+    // 1. 전 게시글 공용 공감 목록에 저장
+    await persistSharedCustomReactions([...sharedCustomReactions, newItem]);
+
+    // 2. 버튼을 눌렀던 게시글에 즉시 1회 공감 반영 및 거품 효과 실행
+    if (targetPost) {
+      await handleAddInfiniteReaction(targetPost, newKey, customReactionImage);
+    }
+  };
+
+  // 추가된 커스텀 공감 삭제 -> 모든 게시글에서 제거
+  const handleDeleteCustomReaction = async (e, reactionItem) => {
+    e.stopPropagation();
+    if (!confirm(`'${reactionItem.label}' 공감 아이콘을 삭제할까요?\n(모든 게시글에서 함께 삭제됩니다)`)) {
+      return;
+    }
+
+    const nextShared = sharedCustomReactions.filter((item) => item.key !== reactionItem.key);
+    await persistSharedCustomReactions(nextShared);
+
+    // 기존 게시글에 남아있는 해당 키 데이터도 깔끔하게 정리
+    const updatedPosts = posts.map((p) => {
+      if (!p.reactions || !Object.prototype.hasOwnProperty.call(p.reactions, reactionItem.key)) {
+        return p;
+      }
+      const nextReactions = { ...p.reactions };
+      delete nextReactions[reactionItem.key];
+      return { ...p, reactions: nextReactions };
+    });
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(updatedPosts);
+      return;
+    }
+
+    setPosts(updatedPosts);
+    const affected = posts.filter(
+      (p) => p.reactions && Object.prototype.hasOwnProperty.call(p.reactions, reactionItem.key)
+    );
+    await Promise.all(
+      affected.map((p) => {
+        const nextReactions = { ...p.reactions };
+        delete nextReactions[reactionItem.key];
+        return supabase
+          .from('manager_board_posts')
+          .update({ reactions: nextReactions })
+          .eq('id', p.id);
+      })
+    );
+  };
+
+  // 댓글 및 중첩 답글 하트 공감 토글
+  const handleToggleCommentLike = async (post, commentId, replyId = null) => {
+    const toggleLikesArray = (likesList) => {
+      const prev = Array.isArray(likesList) ? likesList : [];
+      return prev.includes(actorKey)
+        ? prev.filter((k) => k !== actorKey)
+        : [...prev, actorKey];
+    };
+
+    const toggleReplyTree = (replyList) =>
+      (replyList || []).map((rp) => {
+        if (rp.id === replyId) {
+          return { ...rp, likes: toggleLikesArray(rp.likes) };
+        }
+        if (Array.isArray(rp.replies) && rp.replies.length > 0) {
+          return { ...rp, replies: toggleReplyTree(rp.replies) };
+        }
+        return rp;
+      });
+
+    const nextComments = (post.comments || []).map((cmt) => {
+      if (cmt.id !== commentId) return cmt;
+      if (!replyId) {
+        return { ...cmt, likes: toggleLikesArray(cmt.likes) };
+      }
+      return { ...cmt, replies: toggleReplyTree(cmt.replies) };
+    });
+
+    const nextList = posts.map((p) =>
+      p.id === post.id ? { ...p, comments: nextComments } : p
+    );
+
+    if (useLocalFallback || !supabase) {
+      saveLocalPosts(nextList);
+      return;
+    }
+
+    setPosts(nextList);
+    const { error } = await supabase
+      .from('manager_board_posts')
+      .update({
+        comments: nextComments,
+        images: Array.isArray(post.images) ? post.images : []
+      })
+      .eq('id', post.id);
+
+    if (error) {
+      await fetchPosts();
+    }
+  };
+
   // 댓글 등록 (텍스트 + 이미지 첨부 가능)
   const handleAddComment = async (post, e) => {
     e.preventDefault();
@@ -11380,6 +12271,7 @@ useEffect(() => {
       : rp.image_url
       ? [rp.image_url]
       : [],
+    likes: Array.isArray(rp.likes) ? rp.likes : [],
     created_at: rp.created_at || new Date().toISOString(),
     updated_at: rp.updated_at || null,
     replies: Array.isArray(rp.replies)
@@ -11621,7 +12513,8 @@ useEffect(() => {
   const popularPosts = useMemo(() => {
     return [...posts]
       .map((post) => {
-        const totalReactions = BOARD_REACTIONS.reduce(
+        const allReactionDefs = [...BOARD_REACTIONS, ...(post.custom_reactions || [])];
+        const totalReactions = allReactionDefs.reduce(
           (sum, r) => sum + (Array.isArray(post.reactions?.[r.key]) ? post.reactions[r.key].length : 0),
           0
         );
@@ -11694,6 +12587,170 @@ useEffect(() => {
   photosMap,
   profilePhotoImg
 ]);
+
+  // 공감 총계 상세 모달 대상 게시글
+  const [reactionBreakdownPostId, setReactionBreakdownPostId] = useState(null);
+
+  const isActorMe = (actor) => {
+    if (!actor) return false;
+    const raw = String(actor).trim();
+    if (currentUserId && raw === String(currentUserId).trim()) return true;
+    const cleanActor = stripRolePrefix(raw).trim();
+    const cleanMe = stripRolePrefix(currentUserName || '').trim();
+    return Boolean(cleanActor && cleanMe && cleanActor === cleanMe);
+  };
+
+  const formatActorLabel = (actor) => {
+    if (!actor) return '매니저';
+    const raw = String(actor).trim();
+    if (currentUserId && raw === String(currentUserId).trim()) {
+      return stripRolePrefix(currentUserName).trim() || '나';
+    }
+    const cleanRaw = stripRolePrefix(raw).trim();
+    const matchedMgr = (managers || []).find(
+      (m) =>
+        (m.user_id && String(m.user_id) === raw) ||
+        stripRolePrefix(m.name).trim() === cleanRaw
+    );
+    return matchedMgr ? stripRolePrefix(matchedMgr.name).trim() : cleanRaw;
+  };
+
+  // [내 알림] 본인이 쓴 글 또는 댓글/답글 단 글의 공감·댓글·답글 알림 생성
+  const myBoardNotifications = useMemo(() => {
+    const notiList = [];
+
+    const walkRepliesForNoti = (replyList, post, parentAuthorName, depth = 1) => {
+      (replyList || []).forEach((rp, idx) => {
+        const rpTime = new Date(rp.created_at || post.created_at || 0).getTime();
+        if (!isOwnedByMe(rp)) {
+          const isMyPost = isOwnedByMe(post);
+          const isReplyingToMe =
+            String(parentAuthorName || '').trim() &&
+            stripRolePrefix(parentAuthorName).trim() === stripRolePrefix(currentUserName || '').trim();
+
+          if (isMyPost || isReplyingToMe || hasMyCommentOrReply(post)) {
+            notiList.push({
+              id: `noti_rep_${post.id}_${rp.id || idx}`,
+              postId: post.id,
+              kind: 'reply',
+              actorName: stripRolePrefix(rp.author_name).trim() || '매니저',
+              summary: isReplyingToMe
+                ? `내 ${depth > 1 ? '답글' : '댓글'}에 답글`
+                : '새 답글',
+              previewText: rp.content?.trim()
+                ? rp.content.trim()
+                : rp.images?.length
+                ? '📷 사진 답글'
+                : '답글을 남겼습니다.',
+              createdAt: rp.created_at || post.created_at,
+              sortTime: rpTime
+            });
+          }
+        }
+        if (Array.isArray(rp.replies) && rp.replies.length > 0) {
+          walkRepliesForNoti(rp.replies, post, rp.author_name, depth + 1);
+        }
+      });
+    };
+
+    posts.forEach((post) => {
+      const iWrotePost = isOwnedByMe(post);
+      const iParticipatedInPost = iWrotePost || hasMyCommentOrReply(post);
+      const postBaseTime = new Date(post.created_at || 0).getTime();
+
+      // 1) 내가 쓴 글에 달린 다른 사람의 공감 알림
+      if (iWrotePost && post.reactions && typeof post.reactions === 'object') {
+        BOARD_REACTIONS.forEach(({ key, emoji, label }) => {
+          const list = Array.isArray(post.reactions[key]) ? post.reactions[key] : [];
+          const others = list.filter((u) => !isActorMe(u));
+          if (others.length === 0) return;
+
+          // 동일 게시글·동일 공감 유형은 알림을 깔끔하게 묶어 표시
+          const countByPerson = new Map();
+          others.forEach((u) => {
+            const labelName = formatActorLabel(u);
+            countByPerson.set(labelName, (countByPerson.get(labelName) || 0) + 1);
+          });
+
+          const namesSummary = Array.from(countByPerson.entries())
+            .map(([nm, cnt]) => (cnt > 1 ? `${nm}(${cnt})` : nm))
+            .join(', ');
+
+          notiList.push({
+            id: `noti_rx_${post.id}_${key}`,
+            postId: post.id,
+            kind: 'reaction',
+            actorName: namesSummary,
+            summary: `${emoji} ${label} 공감 ${others.length}개`,
+            previewText: post.content?.trim()
+              ? post.content.trim()
+              : post.images?.length
+              ? '📷 사진 게시글'
+              : '내 게시글',
+            createdAt: post.updated_at || post.created_at,
+            sortTime: new Date(post.updated_at || post.created_at || 0).getTime() || postBaseTime
+          });
+        });
+      }
+
+      // 2) 내가 쓴 글 또는 내가 댓글/답글 단 글에 달린 다른 사람의 댓글 및 답글 알림
+      (post.comments || []).forEach((cmt, cIdx) => {
+        if (!isOwnedByMe(cmt) && iParticipatedInPost) {
+          notiList.push({
+            id: `noti_cmt_${post.id}_${cmt.id || cIdx}`,
+            postId: post.id,
+            kind: 'comment',
+            actorName: stripRolePrefix(cmt.author_name).trim() || '매니저',
+            summary: iWrotePost ? '내 글에 새 댓글' : '참여 글에 새 댓글',
+            previewText: cmt.content?.trim()
+              ? cmt.content.trim()
+              : cmt.images?.length
+              ? '📷 사진 댓글'
+              : '댓글을 남겼습니다.',
+            createdAt: cmt.created_at || post.created_at,
+            sortTime: new Date(cmt.created_at || post.created_at || 0).getTime() || postBaseTime
+          });
+        }
+
+        if (Array.isArray(cmt.replies) && cmt.replies.length > 0) {
+          walkRepliesForNoti(cmt.replies, post, cmt.author_name, 1);
+        }
+      });
+    });
+
+    return notiList.sort((a, b) => b.sortTime - a.sortTime).slice(0, 8);
+  }, [posts, currentUserId, currentUserName, managers]);
+
+  const reactionBreakdownPost = useMemo(
+    () => posts.find((p) => p.id === reactionBreakdownPostId) || null,
+    [posts, reactionBreakdownPostId]
+  );
+
+  const buildReactionBreakdown = (post) => {
+    if (!post) return [];
+    const allDefs = [...BOARD_REACTIONS, ...(post.custom_reactions || [])];
+    return allDefs.map(({ key, emoji, image, label }) => {
+      const list = Array.isArray(post.reactions?.[key]) ? post.reactions[key] : [];
+      const userCountMap = new Map();
+      list.forEach((actor) => {
+        const display = formatActorLabel(actor);
+        userCountMap.set(display, (userCountMap.get(display) || 0) + 1);
+      });
+
+      const breakdownUsers = Array.from(userCountMap.entries())
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'ko'));
+
+      return {
+        key,
+        emoji: emoji || '✨',
+        image: image || '',
+        label,
+        totalCount: list.length,
+        users: breakdownUsers
+      };
+    });
+  };
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -12125,47 +13182,180 @@ useEffect(() => {
                     {/* 글 하단 무한 공감 표시 바 + 거품 떠오름 효과 */}
                     <div className="board-reaction-bar">
                       <div className="board-reaction-chips">
-                        {BOARD_REACTIONS.map(({ key, emoji, label }) => {
-                          const reactors = post.reactions?.[key] || [];
-                          const myCount = reactors.filter((u) => u === actorKey).length;
-                          const btnBubbles = reactionBubbles.filter(
-                            (b) => b.postId === post.id && b.reactionKey === key
-                          );
+                        {(() => {
+  const totalPostReactions = [...BOARD_REACTIONS, ...sharedCustomReactions].reduce(
+    (sum, r) =>
+      sum +
+      (Array.isArray(post.reactions?.[r.key])
+        ? post.reactions[r.key].length
+        : 0),
+    0
+  );
 
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              className={'board-reaction-btn ' + (myCount > 0 ? 'active' : '')}
-                              onClick={() => handleAddInfiniteReaction(post, key, emoji)}
-                              title={`${label} 공감 보내기 (무한 가능)`}
-                            >
-                              <span className="board-reaction-emoji">{emoji}</span>
-                              <span className="board-reaction-label">{label}</span>
-                              {reactors.length > 0 && (
-                                <b className="board-reaction-count">{reactors.length}</b>
-                              )}
+  return (
+    <>
+      <button
+        type="button"
+        className="board-reaction-total-btn"
+        onClick={() => setReactionBreakdownPostId(post.id)}
+        title="공감별 참여자 및 횟수 상세 보기"
+      >
+        <span>총 공감</span>
+        <b>{totalPostReactions}</b>
+      </button>
 
-                              {btnBubbles.length > 0 && (
-                                <span className="board-bubble-layer" aria-hidden="true">
-                                  {btnBubbles.map((b) => (
-                                    <span
-                                      key={b.id}
-                                      className="board-reaction-bubble"
-                                      style={{
-                                        '--drift-x': `${b.driftX}px`,
-                                        '--bubble-scale': b.scale,
-                                        animationDelay: `${b.delayMs}ms`
-                                      }}
-                                    >
-                                      {b.emoji}
-                                    </span>
-                                  ))}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
+      {/* 기본 공감 5종 */}
+      {BOARD_REACTIONS.map(({ key, emoji, label }) => {
+        const reactors = post.reactions?.[key] || [];
+        const myCount = reactors.filter((u) => u === actorKey).length;
+        const btnBubbles = reactionBubbles.filter(
+          (b) => b.postId === post.id && b.reactionKey === key
+        );
+        const displayEmoji = emoji || '✨';
+
+        return (
+          <button
+            key={key}
+            type="button"
+            className={'board-reaction-btn ' + (myCount > 0 ? 'active' : '')}
+            onClick={() => handleAddInfiniteReaction(post, key, displayEmoji)}
+            title={`${label} 공감 보내기 (무한 가능)`}
+          >
+            <span className="board-reaction-emoji">{displayEmoji}</span>
+            <span className="board-reaction-label">{label}</span>
+            {reactors.length > 0 && (
+              <b className="board-reaction-count">{reactors.length}</b>
+            )}
+
+            {btnBubbles.length > 0 && (
+              <span className="board-bubble-layer" aria-hidden="true">
+                {btnBubbles.map((b) => (
+                  <span
+                    key={b.id}
+                    className="board-reaction-bubble"
+                    style={{
+                      '--drift-x': `${b.driftX}px`,
+                      '--bubble-scale': b.scale,
+                      animationDelay: `${b.delayMs}ms`
+                    }}
+                  >
+                    {b.emoji}
+                  </span>
+                ))}
+              </span>
+            )}
+          </button>
+        );
+      })}
+
+{/* 모든 게시글에 공통 적용되는 커스텀 공감 목록 + 삭제 버튼 */}
+      {sharedCustomReactions.map((item) => {
+        const { key, label, image } = item;
+        const reactors = post.reactions?.[key] || [];
+        const hasReacted = reactors.includes(actorKey);
+        const btnBubbles = reactionBubbles.filter(
+          (b) => b.postId === post.id && b.reactionKey === key
+        );
+
+        return (
+          <div key={key} className="board-reaction-wrap" style={{ position: 'relative', display: 'inline-flex' }}>
+            {btnBubbles.length > 0 && (
+              <span className="board-bubble-layer" aria-hidden="true">
+                {btnBubbles.map((b) => (
+                  <span
+                    key={b.id}
+                    className="board-reaction-bubble"
+                    style={{
+                      '--drift-x': `${b.driftX}px`,
+                      '--bubble-scale': b.scale,
+                      animationDelay: `${b.delayMs}ms`
+                    }}
+                  >
+                    <img
+                      src={b.emoji}
+                      alt=""
+                      style={{ width: '20px', height: '20px', borderRadius: '4px', objectFit: 'cover' }}
+                    />
+                  </span>
+                ))}
+              </span>
+            )}
+
+            <button
+              type="button"
+              className={'board-reaction-btn ' + (hasReacted ? 'active' : '')}
+              onClick={() => handleAddInfiniteReaction(post, key, image)}
+              title={`${label} (무한 공감 가능)`}
+              style={{ paddingRight: '22px' }}
+            >
+              <img
+                src={image}
+                alt={label}
+                style={{
+                  width: '17px',
+                  height: '17px',
+                  borderRadius: '4px',
+                  objectFit: 'cover',
+                  flexShrink: 0
+                }}
+              />
+              <span className="board-reaction-label">{label}</span>
+              {reactors.length > 0 && (
+                <b className="board-reaction-count">{reactors.length}</b>
+              )}
+            </button>
+
+            {/* 커스텀 공감 삭제 버튼 */}
+            <button
+              type="button"
+              onClick={(e) => handleDeleteCustomReaction(e, item)}
+              title={`'${label}' 공감 삭제`}
+              aria-label={`${label} 공감 삭제`}
+              style={{
+                position: 'absolute',
+                right: '5px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                width: '15px',
+                height: '15px',
+                borderRadius: '50%',
+                border: 'none',
+                backgroundColor: 'rgba(100, 116, 139, 0.16)',
+                color: '#475569',
+                fontSize: '11px',
+                fontWeight: 700,
+                lineHeight: 1,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                padding: 0
+              }}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
+
+      {/* 새 커스텀 공감 추가 버튼 */}
+      <button
+        type="button"
+        className="board-reaction-btn"
+        onClick={() => {
+          setCustomReactionTargetPost(post);
+          setCustomReactionName('');
+          setCustomReactionImage('');
+        }}
+        title="원하는 이미지와 이름으로 전 게시글 공용 공감 추가"
+        style={{ borderStyle: 'dashed' }}
+      >
+        <Plus size={14} />
+        <span className="board-reaction-label">공감 추가</span>
+      </button>
+    </>
+  );
+})()}
                       </div>
 
                       <span className="board-comment-summary">
@@ -12203,18 +13393,45 @@ useEffect(() => {
                                       </div>
 
                                       <div className="board-comment-actions">
+                                    {(() => {
+                                      const cmtLikes = Array.isArray(cmt.likes) ? cmt.likes : [];
+                                      const isCmtLiked = cmtLikes.includes(actorKey);
+                                      return (
                                         <button
                                           type="button"
                                           className="board-text-action"
-                                          onClick={() =>
-                                            setReplyOpenMap((prev) => ({
-                                              ...prev,
-                                              [cmt.id]: !prev[cmt.id]
-                                            }))
-                                          }
+                                          onClick={() => handleToggleCommentLike(post, cmt.id)}
+                                          title={isCmtLiked ? '하트 취소' : '하트 공감'}
+                                          style={{
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '3px',
+                                            color: isCmtLiked ? '#ef4444' : undefined,
+                                            fontWeight: isCmtLiked ? 700 : undefined
+                                          }}
                                         >
-                                          답글
+                                          <Heart
+                                            size={13}
+                                            fill={isCmtLiked ? '#ef4444' : 'none'}
+                                            color={isCmtLiked ? '#ef4444' : 'currentColor'}
+                                          />
+                                          {cmtLikes.length > 0 && <span>{cmtLikes.length}</span>}
                                         </button>
+                                      );
+                                    })()}
+
+                                    <button
+                                      type="button"
+                                      className="board-text-action"
+                                      onClick={() =>
+                                        setReplyOpenMap((prev) => ({
+                                          ...prev,
+                                          [cmt.id]: !prev[cmt.id]
+                                        }))
+                                      }
+                                    >
+                                      답글
+                                    </button>
 
                                         {isCommentMine && !isEditingThisComment && (
                                           <>
@@ -12380,30 +13597,61 @@ useEffect(() => {
                                                     </span>
                                                   </div>
 
-                                                  {isReplyMine && !isEditingThisReply && (
-                                                    <div className="board-comment-actions">
-                                                      <button
-                                                        type="button"
-                                                        className="board-text-action"
-                                                        onClick={() => {
-                                                          setEditingReplyId(rp.id);
-                                                          setEditingReplyText(rp.content || '');
-                                                          setEditingReplyImages(rp.images || []);
-                                                        }}
-                                                      >
-                                                        수정
-                                                      </button>
-                                                      <button
-                                                        type="button"
-                                                        className="board-text-action danger"
-                                                        onClick={() =>
-                                                          handleDeleteReply(post, cmt.id, rp.id)
-                                                        }
-                                                      >
-                                                        삭제
-                                                      </button>
-                                                    </div>
-                                                  )}
+                                                  <div className="board-comment-actions">
+                                                    {(() => {
+                                                      const rpLikes = Array.isArray(rp.likes) ? rp.likes : [];
+                                                      const isRpLiked = rpLikes.includes(actorKey);
+                                                      return (
+                                                        <button
+                                                          type="button"
+                                                          className="board-text-action"
+                                                          onClick={() =>
+                                                            handleToggleCommentLike(post, cmt.id, rp.id)
+                                                          }
+                                                          title={isRpLiked ? '하트 취소' : '하트 공감'}
+                                                          style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '3px',
+                                                            color: isRpLiked ? '#ef4444' : undefined,
+                                                            fontWeight: isRpLiked ? 700 : undefined
+                                                          }}
+                                                        >
+                                                          <Heart
+                                                            size={13}
+                                                            fill={isRpLiked ? '#ef4444' : 'none'}
+                                                            color={isRpLiked ? '#ef4444' : 'currentColor'}
+                                                          />
+                                                          {rpLikes.length > 0 && <span>{rpLikes.length}</span>}
+                                                        </button>
+                                                      );
+                                                    })()}
+
+                                                    {isReplyMine && !isEditingThisReply && (
+                                                      <>
+                                                        <button
+                                                          type="button"
+                                                          className="board-text-action"
+                                                          onClick={() => {
+                                                            setEditingReplyId(rp.id);
+                                                            setEditingReplyText(rp.content || '');
+                                                            setEditingReplyImages(rp.images || []);
+                                                          }}
+                                                        >
+                                                          수정
+                                                        </button>
+                                                        <button
+                                                          type="button"
+                                                          className="board-text-action danger"
+                                                          onClick={() =>
+                                                            handleDeleteReply(post, cmt.id, rp.id)
+                                                          }
+                                                        >
+                                                          삭제
+                                                        </button>
+                                                      </>
+                                                    )}
+                                                  </div>
                                                 </div>
 
                                                 {isEditingThisReply ? (
@@ -12765,6 +14013,42 @@ useEffect(() => {
 
         {/* 오른쪽 사이드 컬럼: [최근 공유된 사진] + [인기 게시글] */}
         <aside className="board-side-col board-right-rail">
+          {/* [내 알림] */}
+          <section className="panel board-side-card board-noti-card">
+            <div className="board-side-head">
+              <h3>내 알림</h3>
+              <span>{myBoardNotifications.length}건</span>
+            </div>
+
+            {myBoardNotifications.length > 0 ? (
+              <div className="board-noti-list">
+                {myBoardNotifications.map((noti) => (
+                  <button
+                    key={noti.id}
+                    type="button"
+                    className="board-noti-item"
+                    onClick={() => navigateToPost(noti.postId)}
+                    title="클릭하여 해당 게시글로 이동"
+                  >
+                    <div className="board-noti-top">
+                      <span className={`board-noti-badge is-${noti.kind}`}>
+                        {noti.summary}
+                      </span>
+                      <span className="board-noti-time">
+                        {formatBoardTimestamp(noti.createdAt)}
+                      </span>
+                    </div>
+                    <p className="board-noti-preview">
+                      <b>{noti.actorName}</b> · {noti.previewText}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="board-side-empty">새로운 공감이나 댓글 알림이 없습니다.</p>
+            )}
+          </section>
+          
           {/* [최근 공유된 사진] */}
           <section className="panel board-side-card">
             <div className="board-side-head">
@@ -12848,6 +14132,200 @@ useEffect(() => {
               <X size={20} />
             </button>
             <img src={lightboxSrc} alt="첨부 이미지 원본 보기" />
+          </div>
+        </div>
+      )}
+
+      {/* 공감별 상세 내역 모달 */}
+      {reactionBreakdownPost && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setReactionBreakdownPostId(null)}
+        >
+          <div
+            className="panel board-reaction-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="board-reaction-modal-head">
+              <div>
+                <h3 style={{ margin: 0 }}>공감 상세 내역</h3>
+                <p className="muted" style={{ margin: '3px 0 0', fontSize: '12.5px' }}>
+                  {reactionBreakdownPost.author_name}님의 게시글 · 각 공감별 누른 사람과 횟수
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setReactionBreakdownPostId(null)}
+                aria-label="닫기"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="board-reaction-breakdown-list">
+              {buildReactionBreakdown(reactionBreakdownPost).map((item) => (
+                <div key={item.key} className="board-reaction-breakdown-row">
+                  <div className="board-reaction-breakdown-left">
+                    {item.image ? (
+                      <img
+                        src={item.image}
+                        alt={item.label}
+                        style={{ width: '20px', height: '20px', borderRadius: '50%', objectFit: 'cover' }}
+                      />
+                    ) : (
+                      <span className="board-reaction-breakdown-emoji">{item.emoji}</span>
+                    )}
+                    <b>{item.label}</b>
+                    <span className="board-reaction-breakdown-count">{item.totalCount}개</span>
+                  </div>
+                  <div className="board-reaction-breakdown-users">
+                    {item.users.length > 0 ? (
+                      item.users.map((u) => (
+                        <span key={u.name} className="board-reaction-user-chip">
+                          {u.name} <b>{u.count}회</b>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="muted" style={{ fontSize: '12.5px' }}>
+                        아직 공감한 사람이 없습니다.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 커스텀 공감 추가 모달 */}
+      {customReactionTargetPost && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setCustomReactionTargetPost(null)}
+        >
+          <div
+            className="panel"
+            style={{ width: '100%', maxWidth: '380px', padding: '20px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <div>
+                <b style={{ fontSize: '16px', display: 'block' }}>새 공감 아이콘 추가</b>
+                <small className="muted">추가한 공감은 모든 게시글에 공통으로 적용됩니다.</small>
+              </div>
+              <button
+                type="button"
+                className="guide-sub-btn"
+                onClick={() => setCustomReactionTargetPost(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCustomReaction} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                  1. 공감 아이콘 이미지 선택
+                </label>
+                <input
+                  ref={customReactionFileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={handleSelectCustomReactionImage}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {customReactionImage ? (
+                    <img
+                      src={customReactionImage}
+                      alt="공감 미리보기"
+                      style={{
+                        width: '44px',
+                        height: '44px',
+                        borderRadius: '8px',
+                        objectFit: 'cover',
+                        border: '1px solid var(--border-strong)'
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: '44px',
+                        height: '44px',
+                        borderRadius: '8px',
+                        border: '1px dashed var(--border-strong)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        color: 'var(--text-muted)'
+                      }}
+                    >
+                      <ImageIcon size={18} />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => customReactionFileRef.current?.click()}
+                  >
+                    {customReactionImage ? '이미지 변경' : '이미지 업로드'}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                  2. 공감 이름 입력
+                </label>
+                <input
+                  type="text"
+                  maxLength={10}
+                  placeholder="예: 굿굿, 화이팅, 감동"
+                  value={customReactionName}
+                  onChange={(e) => setCustomReactionName(e.target.value)}
+                  style={{
+                    width: '100%',
+                    height: '36px',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: '8px',
+                    padding: '0 10px',
+                    fontSize: '14px'
+                  }}
+                />
+              </div>
+
+              {customReactionImage && customReactionName.trim() && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  <span>미리보기:</span>
+                  <span className="board-reaction-btn active">
+                    <img
+                      src={customReactionImage}
+                      alt=""
+                      style={{ width: '17px', height: '17px', borderRadius: '4px', objectFit: 'cover' }}
+                    />
+                    <span>{customReactionName.trim()}</span>
+                    <b>1</b>
+                  </span>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setCustomReactionTargetPost(null)}
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={!customReactionImage || !customReactionName.trim()}
+                >
+                  전 게시글에 추가
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -13553,23 +15031,32 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      overflow: 'hidden'
+                      overflow: 'hidden',
+                      padding: 0
                     }}
                   >
-                    <svg
-                      viewBox="0 0 36 36"
-                      width="100%"
-                      height="100%"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                    >
-                      <rect width="36" height="36" fill="#CBD5E1" />
-                      <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
-                      <path
-                        d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
-                        fill="#FFFFFF"
+                    {resolveRowManagerPhoto(selectedManager) ? (
+                      <img
+                        src={resolveRowManagerPhoto(selectedManager)}
+                        alt={stripRolePrefix(selectedManager.name) || '담당자'}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
-                    </svg>
+                    ) : (
+                      <svg
+                        viewBox="0 0 36 36"
+                        width="100%"
+                        height="100%"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <rect width="36" height="36" fill="#CBD5E1" />
+                        <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
+                        <path
+                          d="M6.5 33.5C7.8 27.6 12.4 24 18 24C23.6 24 28.2 27.6 29.5 33.5"
+                          fill="#FFFFFF"
+                        />
+                      </svg>
+                    )}
                   </div>
                   <div>
                     <div className="pm-inspector-title-row">
