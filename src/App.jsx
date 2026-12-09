@@ -1003,7 +1003,8 @@ const formatSidebarBoardAgo = (isoStr, nowMs = Date.now()) => {
   if (diffMin < 60) return `${diffMin}분 전`;
   const diffHour = Math.floor(diffMin / 60);
   if (diffHour < 24) return `${diffHour}시간 전`;
-  return '';
+  const diffDay = Math.floor(diffHour / 24);
+  return `${diffDay}일 전`; // 24시간 이후에도 'N일 전'으로 유지
 };
 
 const getInitialPage = () => {
@@ -1415,6 +1416,124 @@ function App() {
     { key: 'name', direction: 'asc' }
   ]);
   const [managerBatchSortActive, setManagerBatchSortActive] = useState(false);
+
+  // ▼ [추가] 계정별 열 일괄 정렬 설정 저장 및 불러오기
+  const persistUserSortPrefs = async (overrideState = {}) => {
+    const prefs = {
+      participants: {
+        rules: overrideState.participantRules ?? participantBatchRules,
+        active: overrideState.participantActive ?? participantBatchSortActive
+      },
+      consultations: {
+        rules: overrideState.linkageRules ?? linkageBatchRules,
+        active: overrideState.linkageActive ?? linkageBatchSortActive
+      },
+      followups: {
+        rules: overrideState.followupRules ?? followupBatchRules,
+        active: overrideState.followupActive ?? followupBatchSortActive
+      },
+      managers: {
+        rules: overrideState.managerRules ?? managerBatchRules,
+        active: overrideState.managerActive ?? managerBatchSortActive
+      }
+    };
+
+    const localKey = currentUserId
+      ? `cheongdoji_sort_prefs_${currentUserId}`
+      : 'cheongdoji_sort_prefs_guest';
+
+    try {
+      localStorage.setItem(localKey, JSON.stringify(prefs));
+    } catch (_) {}
+
+    if (supabase && currentUserId) {
+      await supabase.from('site_settings').upsert(
+        {
+          id: `user_sort_prefs_${currentUserId}`,
+          dashboard_config: {
+            owner_user_id: currentUserId,
+            sort_prefs: prefs
+          },
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'id' }
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!authReady) return;
+
+    const applyLoadedPrefs = (prefs) => {
+      if (!prefs || typeof prefs !== 'object') return;
+      if (prefs.participants) {
+        if (Array.isArray(prefs.participants.rules) && prefs.participants.rules.length > 0) {
+          setParticipantBatchRules(prefs.participants.rules);
+        }
+        setParticipantBatchSortActive(Boolean(prefs.participants.active));
+      }
+      if (prefs.consultations) {
+        if (Array.isArray(prefs.consultations.rules) && prefs.consultations.rules.length > 0) {
+          setLinkageBatchRules(prefs.consultations.rules);
+        }
+        setLinkageBatchSortActive(Boolean(prefs.consultations.active));
+      }
+      if (prefs.followups) {
+        if (Array.isArray(prefs.followups.rules) && prefs.followups.rules.length > 0) {
+          setFollowupBatchRules(prefs.followups.rules);
+        }
+        setFollowupBatchSortActive(Boolean(prefs.followups.active));
+      }
+      if (prefs.managers) {
+        if (Array.isArray(prefs.managers.rules) && prefs.managers.rules.length > 0) {
+          setManagerBatchRules(prefs.managers.rules);
+        }
+        setManagerBatchSortActive(Boolean(prefs.managers.active));
+      }
+    };
+
+    const loadUserSortPrefs = async () => {
+      const localKey = currentUserId
+        ? `cheongdoji_sort_prefs_${currentUserId}`
+        : 'cheongdoji_sort_prefs_guest';
+
+      // 1) localStorage에서 즉시 복원
+      try {
+        const cached = localStorage.getItem(localKey);
+        if (cached) {
+          applyLoadedPrefs(JSON.parse(cached));
+        } else {
+          // 계정 전환 시 이전 계정 상태 초기화
+          setParticipantBatchRules([{ key: 'name', direction: 'asc' }]);
+          setParticipantBatchSortActive(false);
+          setLinkageBatchRules([{ key: 'name', direction: 'asc' }]);
+          setLinkageBatchSortActive(false);
+          setFollowupBatchRules([{ key: 'name', direction: 'asc' }]);
+          setFollowupBatchSortActive(false);
+          setManagerBatchRules([{ key: 'name', direction: 'asc' }]);
+          setManagerBatchSortActive(false);
+        }
+      } catch (_) {}
+
+      // 2) Supabase 계정 전용 행에서 최신 정렬 설정 동기화
+      if (!supabase || !currentUserId) return;
+      const { data, error: fetchErr } = await supabase
+        .from('site_settings')
+        .select('dashboard_config')
+        .eq('id', `user_sort_prefs_${currentUserId}`)
+        .maybeSingle();
+
+      if (!fetchErr && data?.dashboard_config?.sort_prefs) {
+        const serverPrefs = data.dashboard_config.sort_prefs;
+        applyLoadedPrefs(serverPrefs);
+        try {
+          localStorage.setItem(localKey, JSON.stringify(serverPrefs));
+        } catch (_) {}
+      }
+    };
+
+    loadUserSortPrefs();
+  }, [authReady, currentUserId]);
 
   // 체크박스 일괄 삭제 선택 상태
   const [selectMode, setSelectMode] = useState(false);
@@ -2658,6 +2777,7 @@ const allParticipantsRes = await supabase
     setParticipantBatchRules(nextRules);
     const hasValid = (nextRules || []).some((r) => r && r.key && r.direction && r.direction !== 'none');
     setParticipantBatchSortActive(hasValid);
+    persistUserSortPrefs({ participantRules: nextRules, participantActive: hasValid });
   };
 
   const handleLinkageSort = (key) => {
@@ -2674,6 +2794,7 @@ const allParticipantsRes = await supabase
     setLinkageBatchRules(nextRules);
     const hasValid = (nextRules || []).some((r) => r && r.key && r.direction && r.direction !== 'none');
     setLinkageBatchSortActive(hasValid);
+    persistUserSortPrefs({ linkageRules: nextRules, linkageActive: hasValid });
   };
 
   const handleFollowupSort = (key) => {
@@ -2690,6 +2811,7 @@ const allParticipantsRes = await supabase
     setFollowupBatchRules(nextRules);
     const hasValid = (nextRules || []).some((r) => r && r.key && r.direction && r.direction !== 'none');
     setFollowupBatchSortActive(hasValid);
+    persistUserSortPrefs({ followupRules: nextRules, followupActive: hasValid });
   };
 
   const handleManagerSort = (key) => {
@@ -2706,6 +2828,7 @@ const allParticipantsRes = await supabase
     setManagerBatchRules(nextRules);
     const hasValid = (nextRules || []).some((r) => r && r.key && r.direction && r.direction !== 'none');
     setManagerBatchSortActive(hasValid);
+    persistUserSortPrefs({ managerRules: nextRules, managerActive: hasValid });
   };
 
   const participantName = (id) => rows.participants.find((p) => p.id === id)?.name || '참여자 정보 없음';
@@ -3405,8 +3528,10 @@ const allParticipantsRes = await supabase
               batchSortActive={participantBatchSortActive}
               onApplyBatchRules={applyParticipantBatchRules}
               onResetBatchRules={() => {
-                setParticipantBatchRules([{ key: 'name', direction: 'asc' }]);
+                const defaultRule = [{ key: 'name', direction: 'asc' }];
+                setParticipantBatchRules(defaultRule);
                 setParticipantBatchSortActive(false);
+                persistUserSortPrefs({ participantRules: defaultRule, participantActive: false });
               }}
               onOpenNew={openNew}
               onOpenEdit={(r) => openEdit(r, 'participants')}
@@ -3445,8 +3570,10 @@ const allParticipantsRes = await supabase
               batchSortActive={linkageBatchSortActive}
               onApplyBatchRules={applyLinkageBatchRules}
               onResetBatchRules={() => {
-                setLinkageBatchRules([{ key: 'name', direction: 'asc' }]);
+                const defaultRule = [{ key: 'name', direction: 'asc' }];
+                setLinkageBatchRules(defaultRule);
                 setLinkageBatchSortActive(false);
+                persistUserSortPrefs({ linkageRules: defaultRule, linkageActive: false });
               }}
               selectedIds={selectedIds}
               onToggleSelectId={toggleSelectId}
@@ -3487,8 +3614,10 @@ const allParticipantsRes = await supabase
               batchSortActive={followupBatchSortActive}
               onApplyBatchRules={applyFollowupBatchRules}
               onResetBatchRules={() => {
-                setFollowupBatchRules([{ key: 'name', direction: 'asc' }]);
+                const defaultRule = [{ key: 'name', direction: 'asc' }];
+                setFollowupBatchRules(defaultRule);
                 setFollowupBatchSortActive(false);
+                persistUserSortPrefs({ followupRules: defaultRule, followupActive: false });
               }}
               selectedIds={selectedIds}
               onToggleSelectId={toggleSelectId}
@@ -3521,8 +3650,10 @@ const allParticipantsRes = await supabase
               batchSortActive={managerBatchSortActive}
               onApplyBatchRules={applyManagerBatchRules}
               onResetBatchRules={() => {
-                setManagerBatchRules([{ key: 'name', direction: 'asc' }]);
+                const defaultRule = [{ key: 'name', direction: 'asc' }];
+                setManagerBatchRules(defaultRule);
                 setManagerBatchSortActive(false);
+                persistUserSortPrefs({ managerRules: defaultRule, managerActive: false });
               }}
               onOpenNew={openNew}
               onOpenEdit={(r) => openEdit(r, 'managers')}
