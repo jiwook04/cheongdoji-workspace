@@ -7668,3 +7668,422 @@ tbody tr:hover .fu-name-hover-item {
   color: #ffffff !important;
   border-color: rgba(255, 255, 255, 0.5) !important;
 }
+/* 대시보드: 오늘의 일정 · 이번주 주요 일정 · 체크리스트 3열 한 줄 배치 */
+.dashboard-schedule-checklist-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  align-items: stretch;
+}
+
+.dashboard-schedule-checklist-grid > .panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 카드 내부 목록이 길어질 경우 높이를 맞추고 내부 스크롤 처리 (선택 사항) */
+.dashboard-schedule-checklist-grid .schedule-feed-list,
+.dashboard-schedule-checklist-grid .checklist-items-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+/* 태블릿/모바일 화면에서는 1열로 자동 전환 */
+@media (max-width: 1180px) {
+  .dashboard-schedule-checklist-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.dashboard-left-schedules {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+/* 4번 시안 스타일 체크리스트 카드 */
+.checklist-card {
+  background: linear-gradient(180deg, #f3f7fd 0%, #ebf2fc 100%);
+  border: 1px solid #d5e3f6;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checklist-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.checklist-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checklist-title-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #3b82f6;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 5px rgba(59, 130, 246, 0.28);
+}
+
+.checklist-title-wrap h2 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.checklist-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.checklist-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #dbe7f7;
+  border-radius: 6px;
+}
+
+.checklist-updated-text {
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.checklist-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.checklist-refresh-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.checklist-progress-section {
+  background: #ffffff;
+  border: 1px solid #dbe7f7;
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.checklist-progress-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #334155;
+  margin-bottom: 8px;
+}
+
+.checklist-progress-label-row b {
+  color: #1d4ed8;
+}
+
+.checklist-percent-text {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #2563eb;
+  font-variant-numeric: tabular-nums;
+}
+
+.checklist-bar-track {
+  width: 100%;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.checklist-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3b82f6 0%, #2563eb 100%);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.checklist-add-form {
+  display: flex;
+  gap: 6px;
+}
+
+.checklist-add-form input {
+  flex: 1;
+  height: 36px;
+  padding: 0 11px;
+  font-size: 13px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  outline: none;
+}
+
+.checklist-add-form input:focus {
+  border-color: #3b82f6;
+}
+
+.checklist-add-btn {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #2563eb;
+  border: 1px solid #1d4ed8;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.checklist-add-btn:hover {
+  background: #1d4ed8;
+}
+
+.checklist-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  overflow-y: auto;
+  max-height: 460px;
+}
+
+.checklist-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid #dbe7f7;
+  border-radius: 7px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.checklist-item-row:hover {
+  border-color: #93c5fd;
+}
+
+.checklist-item-row.is-done {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.checklist-item-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  font-size: 13.5px;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+.checklist-item-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.checklist-item-row.is-done .checklist-item-label span {
+  text-decoration: line-through;
+  color: #94a3b8;
+}
+
+.checklist-del-btn {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  padding: 4px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.checklist-del-btn:hover {
+  color: #dc2626;
+  background: #fef2f2;
+}
+
+.checklist-empty {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+
+@media (max-width: 1024px) {
+  .dashboard-schedule-checklist-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* 1. 체크리스트 카드 배경색을 눈에 띄는 은은한 블루/슬레이트 톤으로 변경 */
+.panel.dash-card.checklist-card {
+  background: linear-gradient(180deg, #eff6ff 0%, #f8fafc 100%) !important;
+  border: 1.5px solid #93c5fd !important;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.08);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 2. 체크리스트 항목 카드 및 텍스트 볼드 처리 */
+.checklist-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checklist-item-row {
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 9px 12px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.checklist-item-row:hover {
+  border-color: #60a5fa;
+  background-color: #f8fbff;
+}
+
+.checklist-item-label span {
+  font-weight: 700 !important;
+  color: #0f172a;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+
+/* 완료된 항목은 취소선과 함께 굵기·색상 구분 */
+.checklist-item-row.is-done {
+  background-color: #f1f5f9;
+  border-color: #e2e8f0;
+}
+
+.checklist-item-row.is-done .checklist-item-label span {
+  font-weight: 600 !important;
+  color: #64748b;
+  text-decoration: line-through;
+}
+
+/* 3. 가장 밑으로 이동한 새 체크리스트 항목 입력창 간격 조정 */
+.checklist-card .checklist-add-form {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px dashed #bfdbfe;
+  display: flex;
+  gap: 6px;
+}
+
+.checklist-card .checklist-add-form input {
+  background-color: #ffffff;
+  border: 1.5px solid #93c5fd;
+}
+
+.checklist-card .checklist-add-form input:focus {
+  border-color: #2563eb;
+  outline: none;
+}
+/* 공지사항(넓게) + 체크리스트(기존 고정 폭) 나란히 배치 */
+.dashboard-notice-checklist-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 0;
+}
+
+.dashboard-notice-checklist-grid > .panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-notice-checklist-grid .notice-feed-list,
+.dashboard-notice-checklist-grid .checklist-items-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+@media (max-width: 1024px) {
+  .dashboard-notice-checklist-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* === 공지사항 & 체크리스트 세로폭(높이) 조절 === */
+.dashboard-notice-checklist-grid {
+  align-items: stretch;
+}
+
+/* 1. 카드 전체의 기본(최소)·고정 세로폭 조절 */
+.dashboard-notice-checklist-grid > .panel {
+  min-height: 530px;  /* 기본 세로폭: 원하는 픽셀(예: 400px, 500px 등)로 수정 */
+  max-height: 600px;  /* 최대 세로폭: 카드가 이 높이 이상 길어지지 않게 제한 */
+  display: flex;
+  flex-direction: column;
+}
+
+/* 2. 공지사항 목록 & 체크리스트 항목 스크롤 영역 세로폭 조절 */
+.dashboard-notice-checklist-grid .notice-feed-list {
+  flex: 1;
+  max-height: 360px !important; /* 공지사항 내부 목록 높이 (원하는 수치로 조절) */
+  overflow-y: auto;
+}
+
+.dashboard-notice-checklist-grid .checklist-items-list {
+  flex: 1;
+  max-height: 240px !important; /* 체크리스트 상단 헤더·진행바를 제외한 항목 목록 높이 */
+  overflow-y: auto;
+}
+
+/* 체크리스트 하단 입력폼을 카드 맨 아래로 정렬 */
+.dashboard-notice-checklist-grid .checklist-add-form {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* 모바일/태블릿(1열 전환 시) 높이 제한 해제 */
+@media (max-width: 1024px) {
+  .dashboard-notice-checklist-grid > .panel {
+    min-height: auto;
+    max-height: none;
+  }
+}

@@ -588,7 +588,9 @@ const DEFAULT_DASHBOARD_CONFIG = {
   followup_schedule_keyword: '사후관리',
   recruit_section_title: '참여자 모집 일정',
   recruit_default_cohort: '1기',
-  recruit_cohorts: DEFAULT_RECRUIT_COHORTS
+  recruit_cohorts: DEFAULT_RECRUIT_COHORTS,
+  checklist_items: [],
+  checklist_updated_at: '' 
 };
 
 const DEFAULT_SETTINGS = {
@@ -1243,83 +1245,6 @@ function App() {
     setSession(null);
   };
 
-// 세션 상태 동기화 + 하트비트 + 창 종료(pagehide) 시 오프라인 전환
-useEffect(() => {
-  if (!supabase) return;
-
-  let activeUser = session?.user || null;
-
-  const markOnline = async (targetUser) => {
-    if (!targetUser) return;
-    await setManagerPresence(supabase, targetUser, true);
-    if (typeof load === 'function') {
-      await load();
-    }
-  };
-
-  if (activeUser) {
-    markOnline(activeUser);
-  }
-
-  const heartbeatId = setInterval(() => {
-    if (activeUser) {
-      supabase
-        .from('managers')
-        .update({
-          is_logged_in: true,
-          last_seen_at: new Date().toISOString()
-        })
-        .eq('user_id', activeUser.id)
-        .then(() => {});
-    }
-  }, 60000);
-
-  const handlePageHide = () => {
-    if (!activeUser || !supabaseUrl || !supabaseAnonKey) return;
-    const accessToken = session?.access_token || supabaseAnonKey;
-    const endpoint = `${supabaseUrl}/rest/v1/managers?user_id=eq.${encodeURIComponent(
-      activeUser.id
-    )}`;
-    const body = JSON.stringify({
-      is_logged_in: false,
-      last_seen_at: new Date().toISOString()
-    });
-
-    try {
-      fetch(endpoint, {
-        method: 'PATCH',
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-          Prefer: 'return=minimal'
-        },
-        body,
-        keepalive: true
-      }).catch(() => {});
-    } catch (_) {}
-  };
-
-  window.addEventListener('pagehide', handlePageHide);
-
-  const channel = supabase
-    .channel('public-managers-presence')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'managers' },
-      () => {
-        if (typeof load === 'function') load();
-      }
-    )
-    .subscribe();
-
-  return () => {
-    clearInterval(heartbeatId);
-    window.removeEventListener('pagehide', handlePageHide);
-    supabase.removeChannel(channel);
-  };
-}, [supabase, session?.user?.id]);
-
   const [rows, setRows] = useState({
   participants: [],
   allParticipants: [], // 담당자별 인원 집계용 전체 참여자
@@ -1417,11 +1342,13 @@ useEffect(() => {
     // 1. 참여자 관리: 데이터베이스 인원수
     const participantCount = (rows.participants || []).length;
 
-    // 2. 사후연계: 연계 건수
-    const linkageCount = (rows.consultations || []).filter((c) => {
+    // 2. 사후연계: 연계율 완료 건수와 동일 (완료 체크된 행 기준, 연계 프로그램 수만큼 합산)
+    const linkageCount = (rows.consultations || []).reduce((sum, c) => {
       const meta = parseLinkageMeta(c);
-      return meta.completed || (meta.programs && meta.programs.length > 0);
-    }).length;
+      if (!meta.completed) return sum;
+      const activeProgs = parseProgramsList(meta.programs);
+      return sum + (activeProgs.length > 0 ? activeProgs.length : 1);
+    }, 0);
 
     // 3. 담당자 관리: 현재 온라인 상태인 담당자 수
     const onlineManagerCount = (rows.managers || []).filter(
@@ -2282,6 +2209,11 @@ const allParticipantsRes = await supabase
       upQuery = upQuery.eq('user_id', currentUserId);
     }
     const { error: upErr } = await upQuery;
+    if (upErr) {
+      setError(upErr.message);
+      return;
+    }
+    await load(currentUserId);
   };
 
   // [출결 관리] 셀 직접 수정 핸들러
@@ -3412,6 +3344,7 @@ const allParticipantsRes = await supabase
               onSaveSettings={saveSettings}
               onNavigate={setPage}
               onAddTodaySchedule={openNewOnDate}
+              currentUserId={currentUserId}
             />
           ) : page === 'stats' ? (
             <Stats rows={rows} />
@@ -5244,7 +5177,15 @@ function SetupScreen() {
   );
 }
 
-function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAddTodaySchedule }) {
+function Dashboard({
+  rows,
+  siteConfig,
+  notice,
+  onSaveSettings,
+  onNavigate,
+  onAddTodaySchedule,
+  currentUserId
+}) {
   const [dashTab, setDashTab] = useState('view');
   const dashConfig = useMemo(
     () => normalizeDashboardConfig(siteConfig?.dashboard_config),
@@ -5335,7 +5276,137 @@ function Dashboard({ rows, siteConfig, notice, onSaveSettings, onNavigate, onAdd
   };
 
   const [selectedChartYear, setSelectedChartYear] = useState('all');
-const [hoveredCohort, setHoveredCohort] = useState(null);
+
+  // ▼ 개인 계정별 체크리스트 상태 및 관리 로직
+  const userChecklistRowId = currentUserId ? `user_checklist_${currentUserId}` : null;
+  const localChecklistKey = currentUserId
+    ? `cheongdoji_personal_checklist_${currentUserId}`
+    : 'cheongdoji_personal_checklist_guest';
+
+  const [checklistItems, setChecklistItems] = useState([]);
+  const [checklistUpdatedAt, setChecklistUpdatedAt] = useState('');
+  const [newCheckText, setNewCheckText] = useState('');
+  const [isRefreshingChecklist, setIsRefreshingChecklist] = useState(false);
+
+  // 로그인한 계정의 개인 체크리스트 불러오기 (DB 우선, 로컬 백업 폴백)
+  const loadPersonalChecklist = async () => {
+    // 1) localStorage에서 먼저 즉시 표시
+    try {
+      const cached = localStorage.getItem(localChecklistKey);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed.items)) setChecklistItems(parsed.items);
+        if (parsed.updatedAt) setChecklistUpdatedAt(parsed.updatedAt);
+      } else {
+        setChecklistItems([]);
+        setChecklistUpdatedAt('');
+      }
+    } catch (_) {}
+
+    // 2) Supabase에서 해당 계정 전용 행 조회 (다른 PC 로그인 시 동기화)
+    if (!supabase || !userChecklistRowId) return;
+    const { data, error: fetchErr } = await supabase
+      .from('site_settings')
+      .select('dashboard_config')
+      .eq('id', userChecklistRowId)
+      .maybeSingle();
+
+    if (!fetchErr && data?.dashboard_config) {
+      const items = Array.isArray(data.dashboard_config.checklist_items)
+        ? data.dashboard_config.checklist_items
+        : [];
+      const updatedAt = data.dashboard_config.checklist_updated_at || '';
+      setChecklistItems(items);
+      setChecklistUpdatedAt(updatedAt);
+      try {
+        localStorage.setItem(localChecklistKey, JSON.stringify({ items, updatedAt }));
+      } catch (_) {}
+    }
+  };
+
+  useEffect(() => {
+    loadPersonalChecklist();
+  }, [currentUserId]);
+
+  const formatChecklistTime = (isoStr) => {
+    if (!isoStr) return '방금 전';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '방금 전';
+    const yyyy = d.getFullYear();
+    const mm = pad2(d.getMonth() + 1);
+    const dd = pad2(d.getDate());
+    const hh = pad2(d.getHours());
+    const min = pad2(d.getMinutes());
+    return `${yyyy}.${mm}.${dd} ${hh}:${min}`;
+  };
+
+  // 해당 계정에만 데이터 기록 (공용 siteConfig는 건드리지 않음)
+  const persistChecklist = async (nextItems) => {
+    const nowIso = new Date().toISOString();
+    setChecklistItems(nextItems);
+    setChecklistUpdatedAt(nowIso);
+
+    try {
+      localStorage.setItem(
+        localChecklistKey,
+        JSON.stringify({ items: nextItems, updatedAt: nowIso })
+      );
+    } catch (_) {}
+
+    if (supabase && userChecklistRowId) {
+      await supabase.from('site_settings').upsert(
+        {
+          id: userChecklistRowId,
+          dashboard_config: {
+            owner_user_id: currentUserId,
+            checklist_items: nextItems,
+            checklist_updated_at: nowIso
+          },
+          updated_at: nowIso
+        },
+        { onConflict: 'id' }
+      );
+    }
+  };
+
+  const handleAddChecklistItem = async (e) => {
+    e.preventDefault();
+    const trimmed = newCheckText.trim();
+    if (!trimmed) return;
+    const next = [
+      ...checklistItems,
+      { id: 'chk_' + Date.now(), text: trimmed, done: false }
+    ];
+    setNewCheckText('');
+    await persistChecklist(next);
+  };
+
+  const handleToggleChecklistItem = async (id) => {
+    const next = checklistItems.map((item) =>
+      item.id === id ? { ...item, done: !item.done } : item
+    );
+    await persistChecklist(next);
+  };
+
+  const handleDeleteChecklistItem = async (id) => {
+    const next = checklistItems.filter((item) => item.id !== id);
+    await persistChecklist(next);
+  };
+
+  const handleRefreshChecklist = async () => {
+    setIsRefreshingChecklist(true);
+    await loadPersonalChecklist();
+    setTimeout(() => setIsRefreshingChecklist(false), 300);
+  };
+
+  const totalChecklistCount = checklistItems.length;
+  const completedChecklistCount = checklistItems.filter((i) => i.done).length;
+  const checklistPercent =
+    totalChecklistCount > 0
+      ? Math.round((completedChecklistCount / totalChecklistCount) * 100)
+      : 0;
+
+  const [hoveredCohort, setHoveredCohort] = useState(null);
 
   const availableParticipantYears = useMemo(() => {
     const yearSet = new Set(PARTICIPANT_YEAR_OPTIONS);
@@ -5456,50 +5527,144 @@ const [hoveredCohort, setHoveredCohort] = useState(null);
         />
       ) : (
         <div className="dashboard-rows-stack">
-          <section className="panel dash-card">
-            <div className="panel-head dash-card-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span className="section-icon-box">
-                  <Megaphone size={16} />
+          {/* 1행: 공지사항 + 체크리스트 2열 나란히 배치 */}
+          <div className="dashboard-grid dashboard-notice-checklist-grid">
+            <section className="panel dash-card">
+              <div className="panel-head dash-card-head">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span className="section-icon-box">
+                    <Megaphone size={16} />
+                  </span>
+                  <div>
+                    <h2>공지사항 및 주요 전달사항</h2>
+                    <p>고정 공지 우선 표시 · 일반 공지 목록 스크롤 영역</p>
+                  </div>
+                </div>
+                <button type="button" className="text-button" onClick={() => setDashTab('edit')}>
+                  순서·고정 수정 →
+                </button>
+              </div>
+
+              {sortedNotices.length ? (
+                <div className="notice-feed-list">
+                  {sortedNotices.map((n, i) => (
+                    <div
+                      className={'notice-row-item ' + (n.pinned ? 'is-pinned' : 'is-normal')}
+                      key={n.id || i}
+                    >
+                      <div className="notice-row-main">
+                        <div className="notice-row-header">
+                          {n.pinned ? (
+                            <span className="notice-pinned-badge">
+                              <Pin size={12} /> 고정 공지
+                            </span>
+                          ) : (
+                            <span className="notice-normal-badge">일반 공지</span>
+                          )}
+                          <span className="notice-row-title">{n.title || '공지사항'}</span>
+                        </div>
+                        <div className="notice-row-content">{n.content || '-'}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <Empty text="등록된 공지사항이 없습니다." />
+              )}
+            </section>
+
+            {/* 공지사항 옆: 체크리스트 */}
+            <aside className="panel dash-card checklist-card">
+              <div className="checklist-head">
+                <div className="checklist-title-wrap">
+                  <span className="checklist-title-icon" aria-hidden="true">
+                    <Check size={14} strokeWidth={3} />
+                  </span>
+                  <h2>체크리스트</h2>
+                </div>
+                <p className="checklist-subtitle">
+                  최신화된 내용을 확인하고, 체크리스트로 진행상황을 관리해보세요!
+                </p>
+              </div>
+
+              <div className="checklist-meta-row">
+                <span className="checklist-updated-text">
+                  최종 업데이트 · {formatChecklistTime(checklistUpdatedAt)}
                 </span>
-                <div>
-                  <h2>공지사항 및 주요 전달사항</h2>
-                  <p>고정 공지 우선 표시 · 일반 공지 목록 스크롤 영역</p>
+                <button
+                  type="button"
+                  className="checklist-refresh-btn"
+                  onClick={handleRefreshChecklist}
+                >
+                  <RefreshCw size={12} className={isRefreshingChecklist ? 'spin' : ''} />
+                  <span>새로고침</span>
+                </button>
+              </div>
+
+              <div className="checklist-progress-section">
+                <div className="checklist-progress-label-row">
+                  <span>
+                    체크리스트 (총 <b>{totalChecklistCount}</b>개 중{' '}
+                    <b>{completedChecklistCount}</b>개 완료)
+                  </span>
+                  <strong className="checklist-percent-text">{checklistPercent}%</strong>
+                </div>
+                <div className="checklist-bar-track">
+                  <div
+                    className="checklist-bar-fill"
+                    style={{ width: `${checklistPercent}%` }}
+                  />
                 </div>
               </div>
-              <button type="button" className="text-button" onClick={() => setDashTab('edit')}>
-                순서·고정 수정 →
-              </button>
-            </div>
 
-            {sortedNotices.length ? (
-              <div className="notice-feed-list">
-                {sortedNotices.map((n, i) => (
-                  <div
-                    className={'notice-row-item ' + (n.pinned ? 'is-pinned' : 'is-normal')}
-                    key={n.id || i}
-                  >
-                    <div className="notice-row-main">
-                      <div className="notice-row-header">
-                        {n.pinned ? (
-                          <span className="notice-pinned-badge">
-                            <Pin size={12} /> 고정 공지
-                          </span>
-                        ) : (
-                          <span className="notice-normal-badge">일반 공지</span>
-                        )}
-                        <span className="notice-row-title">{n.title || '공지사항'}</span>
-                      </div>
-                      <div className="notice-row-content">{n.content || '-'}</div>
+              <div className="checklist-items-list">
+                {checklistItems.length > 0 ? (
+                  checklistItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className={'checklist-item-row ' + (item.done ? 'is-done' : '')}
+                    >
+                      <label className="checklist-item-label">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.done)}
+                          onChange={() => handleToggleChecklistItem(item.id)}
+                        />
+                        <span>{item.text}</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="checklist-del-btn"
+                        onClick={() => handleDeleteChecklistItem(item.id)}
+                        title="항목 삭제"
+                        aria-label="항목 삭제"
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
+                  ))
+                ) : (
+                  <div className="checklist-empty">
+                    등록된 체크리스트가 없습니다. 아래 입력창에서 항목을 추가해 주세요.
                   </div>
-                ))}
+                )}
               </div>
-            ) : (
-              <Empty text="등록된 공지사항이 없습니다." />
-            )}
-          </section>
 
+              <form className="checklist-add-form" onSubmit={handleAddChecklistItem}>
+                <input
+                  type="text"
+                  value={newCheckText}
+                  onChange={(e) => setNewCheckText(e.target.value)}
+                  placeholder="새 체크리스트 항목 입력..."
+                />
+                <button type="submit" className="checklist-add-btn">
+                  <Plus size={14} /> 추가
+                </button>
+              </form>
+            </aside>
+          </div>
+
+          {/* 2행: 오늘의 일정 + 이번주 주요 일정 (기존 2열 복원) */}
           <div className="dashboard-grid">
             <section className="panel dash-card">
               <div className="panel-head dash-card-head">
@@ -9459,46 +9624,66 @@ function ParticipantManagementSection({
   // 밀착상담 이력 전체 펼치기/닫기(토글) 상태
   const [counselingHistoryOpen, setCounselingHistoryOpen] = useState(true);
 
+  const classCardRowId = currentUserId ? `user_class_card_${currentUserId}` : null;
   const classCardLocalKey = currentUserId
     ? `pm_class_card_meta_${currentUserId}`
     : 'pm_class_card_meta_guest';
 
-  // 상단 반 카드(수목오후반) 제목 및 기수 텍스트 상태 (localStorage + siteConfig 연동)
-  const savedCardMeta = useMemo(() => {
-    const perUserMap = siteConfig?.dashboard_config?.pm_class_cards_by_user;
-    if (currentUserId && perUserMap && typeof perUserMap[currentUserId] === 'object') {
-      const userCard = perUserMap[currentUserId];
-      return {
-        title: userCard.title ?? '반 이름 입력',
-        cohortsText: userCard.cohortsText ?? ''
-      };
-    }
-
-    try {
-      const raw = localStorage.getItem(classCardLocalKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        return {
-          title: parsed.title ?? '반 이름 입력',
-          cohortsText: parsed.cohortsText ?? ''
-        };
-      }
-    } catch (_) {}
-    
-    return { title: '수목오후반', cohortsText: '' };
-  }, [siteConfig?.dashboard_config?.pm_class_card]);
-
-  const [classCardTitle, setClassCardTitle] = useState(savedCardMeta.title);
-  const [classCardCohorts, setClassCardCohorts] = useState(savedCardMeta.cohortsText);
+  const [classCardTitle, setClassCardTitle] = useState('반 이름 입력');
+  const [classCardCohorts, setClassCardCohorts] = useState('');
   const [classEditModalOpen, setClassEditModalOpen] = useState(false);
 
+  // 계정별 반 카드 정보 불러오기 (로컬 즉시 반영 + Supabase 계정 전용 행 동기화)
   useEffect(() => {
-    setClassCardTitle(savedCardMeta.title);
-    setClassCardCohorts(savedCardMeta.cohortsText);
-  }, [savedCardMeta.title, savedCardMeta.cohortsText]);
+    let active = true;
+
+    const loadClassCardMeta = async () => {
+      // 1) localStorage 우선 로드
+      try {
+        const raw = localStorage.getItem(classCardLocalKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (active) {
+            setClassCardTitle(parsed.title || '반 이름 입력');
+            setClassCardCohorts(parsed.cohortsText || '');
+          }
+        } else if (active) {
+          setClassCardTitle('반 이름 입력');
+          setClassCardCohorts('');
+        }
+      } catch (_) {}
+
+      // 2) Supabase 계정 전용 행 조회
+      if (!supabase || !classCardRowId) return;
+      const { data, error: fetchErr } = await supabase
+        .from('site_settings')
+        .select('dashboard_config')
+        .eq('id', classCardRowId)
+        .maybeSingle();
+
+      if (!active) return;
+      if (!fetchErr && data?.dashboard_config) {
+        const serverTitle = data.dashboard_config.title || '반 이름 입력';
+        const serverCohorts = data.dashboard_config.cohortsText || '';
+        setClassCardTitle(serverTitle);
+        setClassCardCohorts(serverCohorts);
+        try {
+          localStorage.setItem(
+            classCardLocalKey,
+            JSON.stringify({ title: serverTitle, cohortsText: serverCohorts })
+          );
+        } catch (_) {}
+      }
+    };
+
+    loadClassCardMeta();
+    return () => {
+      active = false;
+    };
+  }, [currentUserId, classCardRowId, classCardLocalKey]);
 
   const persistClassCardMeta = async (nextTitle, nextCohorts) => {
-    const cleanTitle = String(nextTitle || '').trim() || '담당 반 설정';
+    const cleanTitle = String(nextTitle || '').trim() || '반 이름 입력';
     const cleanCohorts = String(nextCohorts ?? '').trim();
 
     setClassCardTitle(cleanTitle);
@@ -9511,26 +9696,22 @@ function ParticipantManagementSection({
       );
     } catch (_) {}
 
-    if (onSaveSettings && siteConfig && currentUserId) {
-      const prevByUser =
-        siteConfig.dashboard_config?.pm_class_cards_by_user &&
-        typeof siteConfig.dashboard_config.pm_class_cards_by_user === 'object'
-          ? siteConfig.dashboard_config.pm_class_cards_by_user
-          : {};
-
-      await onSaveSettings({
-        ...siteConfig,
-        dashboard_config: {
-          ...(siteConfig.dashboard_config || {}),
-          pm_class_cards_by_user: {
-            ...prevByUser,
-            [currentUserId]: {
-              title: cleanTitle,
-              cohortsText: cleanCohorts
-            }
-          }
-        }
-      });
+    if (supabase && classCardRowId) {
+      const { error: upsertErr } = await supabase.from('site_settings').upsert(
+        {
+          id: classCardRowId,
+          dashboard_config: {
+            owner_user_id: currentUserId,
+            title: cleanTitle,
+            cohortsText: cleanCohorts
+          },
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'id' }
+      );
+      if (upsertErr) {
+        console.error('반 카드 저장 실패:', upsertErr.message);
+      }
     }
   };
 
@@ -9918,7 +10099,7 @@ function ParticipantManagementSection({
                 <Sparkles size={19} />
               </span>
               <h3 className="pm-kpi-title" style={{ wordBreak: 'keep-all' }}>
-                {classCardTitle || '수목오후반'}
+                {classCardTitle || '반 이름 입력'}
               </h3>
             </div>
             <button
