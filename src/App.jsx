@@ -57,7 +57,16 @@ import AuthScreen from './AuthScreen';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase = url && anon ? createClient(url, anon) : null;
+const supabase =
+  url && anon
+    ? createClient(url, anon, {
+        auth: {
+          storage: window.sessionStorage, // 탭 종료 시 인증 토큰 자동 삭제
+          persistSession: true,
+          autoRefreshToken: true
+        }
+      })
+    : null;
 
 const nav = [
   ['dashboard', '대시보드', LayoutDashboard],
@@ -576,6 +585,7 @@ const DEFAULT_DASHBOARD_CONFIG = {
   banner_image: '',
   banner_height: 120,
   sidebar_logo_image: '', // 추가: 모든 PC 공용 사이드바 로고
+  sidebar_bg_image: '',
   login_logo_image: '',   // 추가: 모든 PC 공용 로그인 원형 아이콘
   login_bg_image: '',     // 추가: 모든 PC 공용 로그인 배경화면
   profile_photo_image: '', // ◀ 추가: 사이드바·로그인·게시판 공용 프로필 사진
@@ -690,6 +700,7 @@ const normalizeDashboardConfig = (raw) => {
         ? Math.min(360, Math.max(80, Number(incoming.banner_height)))
         : DEFAULT_DASHBOARD_CONFIG.banner_height,
     sidebar_logo_image: typeof incoming.sidebar_logo_image === 'string' ? incoming.sidebar_logo_image : '',
+    sidebar_bg_image: typeof incoming.sidebar_bg_image === 'string' ? incoming.sidebar_bg_image : '',
     login_logo_image: typeof incoming.login_logo_image === 'string' ? incoming.login_logo_image : '',
     login_bg_image: typeof incoming.login_bg_image === 'string' ? incoming.login_bg_image : '',
     profile_photo_image: typeof incoming.profile_photo_image === 'string' ? incoming.profile_photo_image : '',
@@ -1378,6 +1389,43 @@ function App() {
   const sidebarLogoImg = siteConfig?.dashboard_config?.sidebar_logo_image || '';
   const sidebarLogoInputRef = useRef(null);
 
+  const sidebarBgImg = siteConfig?.dashboard_config?.sidebar_bg_image || '';
+  const sidebarBgInputRef = useRef(null);
+
+  const handleSidebarBgChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const maxSide = 1080;
+        const scale =
+          Math.max(img.width, img.height) > maxSide
+            ? maxSide / Math.max(img.width, img.height)
+            : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const encoded = canvas.toDataURL('image/jpeg', 0.85);
+
+        await saveSettings({
+          ...siteConfig,
+          dashboard_config: {
+            ...(siteConfig.dashboard_config || {}),
+            sidebar_bg_image: encoded
+          }
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
   // 계정(user_id)별 프로필 사진 맵
   const profilePhotosByUser = useMemo(() => {
     const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
@@ -1657,6 +1705,9 @@ function App() {
 
   const load = async (uid = currentUserId) => {
     if (!supabase) return;
+    const effectiveUid = uid || sessionRef.current?.user?.id || null;
+    if (!effectiveUid) return; // 로그인 계정이 확정되기 전에는 DB를 조회하지 않음
+
     setLoading(true);
     setError('');
     const names = ['participants', 'schedules', 'attendance', 'consultations', 'followups', 'managers'];
@@ -1676,8 +1727,8 @@ function App() {
             ? 'consulted_at'
             : 'activity_date';
         let q = supabase.from(n).select('*').order(orderCol, { ascending: false }).limit(500);
-        if ((n === 'participants' || n === 'consultations' || n === 'followups') && uid) {
-          q = q.eq('user_id', uid);
+        if (n === 'participants' || n === 'consultations' || n === 'followups') {
+          q = q.eq('user_id', effectiveUid);
         }
         return q;
       })
@@ -1725,13 +1776,25 @@ const allParticipantsRes = await supabase
 
   useEffect(() => {
     if (!authReady) return;
+    if (!currentUserId) {
+      setRows({
+        participants: [],
+        allParticipants: [],
+        schedules: [],
+        attendance: [],
+        consultations: [],
+        followups: [],
+        managers: []
+      });
+      return;
+    }
     load(currentUserId);
   }, [authReady, currentUserId]);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !currentUserId) return;
     const ch = supabase
-      .channel('workspace-live')
+      .channel(`workspace-live-${currentUserId}`)
       .on('postgres_changes', { event: '*', schema: 'public' }, () => load(currentUserId))
       .subscribe();
     return () => {
@@ -3237,43 +3300,72 @@ const allParticipantsRes = await supabase
 
   return (
     <div className="app-shell">
-      <aside className={'sidebar ' + (mobileNav ? 'show' : '')}>
-<div className="brand">
-  <input
-    ref={sidebarLogoInputRef}
-    type="file"
-    accept="image/*"
-    hidden
-    onChange={handleSidebarLogoChange}
-  />
-  <button
-    type="button"
-    className="sidebar-brand-circle"
-    onClick={() => sidebarLogoInputRef.current?.click()}
-    title="클릭하여 사이드바 로고 이미지 첨부"
-    aria-label="사이드바 로고 이미지 첨부"
-  >
-    {sidebarLogoImg ? (
-      <img src={sidebarLogoImg} alt="사이드바 로고" className="sidebar-brand-circle-img" />
-    ) : (
-      <span>청</span>
-    )}
-  </button>
+      <aside
+        className={'sidebar ' + (mobileNav ? 'show' : '')}
+        style={
+          sidebarBgImg
+            ? {
+                backgroundImage: `linear-gradient(rgba(255, 255, 255, 0.62), rgba(248, 250, 252, 0.72)), url(${sidebarBgImg})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center'
+              }
+            : undefined
+        }
+      >
+        <div className="brand">
+          <button
+            type="button"
+            className="sidebar-brand-circle"
+            onClick={() => sidebarLogoInputRef.current?.click()}
+            title="클릭하여 원형 로고 사진 첨부/변경"
+          >
+            {sidebarLogoImg ? (
+              <img
+                src={sidebarLogoImg}
+                alt="사이드바 로고"
+                className="sidebar-brand-circle-img"
+              />
+            ) : (
+              <span>청</span>
+            )}
+          </button>
+          <input
+            ref={sidebarLogoInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handleSidebarLogoChange}
+          />
+          <input
+            ref={sidebarBgInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handleSidebarBgChange}
+          />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <b
+              className="brand-title-clickable"
+              onClick={() => sidebarBgInputRef.current?.click()}
+              title="클릭하여 사이드바 배경 이미지 첨부/변경"
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                cursor: 'pointer'
+              }}
+            >
+              {siteConfig.brand_title || '청도지 WORKSPACE'}
+            </b>
+            <small style={{ display: 'block' }}>
+              {siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}
+            </small>
+          </div>
+          <button className="mobile-close" onClick={() => setMobileNav(false)}>
+            <X />
+          </button>
+        </div>
 
-  <div style={{ minWidth: 0, flex: 1 }}>
-    <b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-      {siteConfig.brand_title || '청도지 WORKSPACE'}
-    </b>
-    <small style={{ display: 'block' }}>
-      {siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}
-    </small>
-  </div>
-
-  <button className="mobile-close" onClick={() => setMobileNav(false)}>
-    <X />
-  </button>
-</div>
-        <div className="nav-caption">WORKSPACE</div>
         <nav>
           {visibleNav.map(([id, defaultLabel, Icon]) => {
             const badgeText =
@@ -3425,7 +3517,6 @@ const allParticipantsRes = await supabase
     <LogOut size={16} />
   </button>
 </div>
-          <div className="version">CHEONGDOJI · 2026</div>
         </div>
       </aside>
 
@@ -5421,20 +5512,28 @@ function Dashboard({
 
   // 로그인한 계정의 개인 체크리스트 불러오기 (DB 우선, 로컬 백업 폴백)
   const loadPersonalChecklist = async () => {
-    // 1) localStorage에서 먼저 즉시 표시
+    // 1) localStorage 캐시 로드 부분에 날짜 체크 추가
     try {
       const cached = localStorage.getItem(localChecklistKey);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed.items)) setChecklistItems(parsed.items);
-        if (parsed.updatedAt) setChecklistUpdatedAt(parsed.updatedAt);
+        if (Array.isArray(parsed?.items)) {
+          const cachedDateStr = parsed.updatedAt ? formatLocalDate(new Date(parsed.updatedAt)) : '';
+          const todayStr = formatLocalDate(new Date());
+          const normalizedItems =
+            cachedDateStr && cachedDateStr !== todayStr
+              ? parsed.items.map((item) => ({ ...item, done: false }))
+              : parsed.items;
+          setChecklistItems(normalizedItems);
+          setChecklistUpdatedAt(parsed.updatedAt || '');
+        }
       } else {
         setChecklistItems([]);
         setChecklistUpdatedAt('');
       }
     } catch (_) {}
 
-    // 2) Supabase에서 해당 계정 전용 행 조회 (다른 PC 로그인 시 동기화)
+    // 2) Supabase DB 로드 부분에 날짜 체크 및 DB 동기화 추가
     if (!supabase || !userChecklistRowId) return;
     const { data, error: fetchErr } = await supabase
       .from('site_settings')
@@ -5443,10 +5542,21 @@ function Dashboard({
       .maybeSingle();
 
     if (!fetchErr && data?.dashboard_config) {
-      const items = Array.isArray(data.dashboard_config.checklist_items)
+      let items = Array.isArray(data.dashboard_config.checklist_items)
         ? data.dashboard_config.checklist_items
         : [];
-      const updatedAt = data.dashboard_config.checklist_updated_at || '';
+      let updatedAt = data.dashboard_config.checklist_updated_at || '';
+
+      const updatedDateStr = updatedAt ? formatLocalDate(new Date(updatedAt)) : '';
+      const todayStr = formatLocalDate(new Date());
+
+      // 날짜가 바뀌었고 체크된 항목이 남아있다면 전체 해제 후 DB 저장
+      if (updatedDateStr && updatedDateStr !== todayStr && items.some((i) => i.done)) {
+        items = items.map((item) => ({ ...item, done: false }));
+        await persistChecklist(items);
+        return;
+      }
+
       setChecklistItems(items);
       setChecklistUpdatedAt(updatedAt);
       try {
@@ -5458,6 +5568,24 @@ function Dashboard({
   useEffect(() => {
     loadPersonalChecklist();
   }, [currentUserId]);
+
+  useEffect(() => {
+    let lastCheckedDate = formatLocalDate(new Date());
+    const midnightWatcher = setInterval(() => {
+      const currentDate = formatLocalDate(new Date());
+      if (currentDate !== lastCheckedDate) {
+        lastCheckedDate = currentDate;
+        setChecklistItems((prev) => {
+          if (!prev.some((item) => item.done)) return prev;
+          const resetItems = prev.map((item) => ({ ...item, done: false }));
+          persistChecklist(resetItems);
+          return resetItems;
+        });
+      }
+    }, 10000);
+
+    return () => clearInterval(midnightWatcher);
+  }, [checklistItems]);
 
   const formatChecklistTime = (isoStr) => {
     if (!isoStr) return '방금 전';
