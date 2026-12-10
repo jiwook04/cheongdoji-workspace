@@ -97,22 +97,69 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
 
   // 좌상단 아이콘 클릭 시 여는 커스텀 첨부 메뉴/모달 상태
   const [visualPickerOpen, setVisualPickerOpen] = useState(false);
-  const [customLogoImg, setCustomLogoImg] = useState(
-    () => siteConfig?.dashboard_config?.login_logo_image || ''
-  );
-  const [customBgImg, setCustomBgImg] = useState(
-    () => siteConfig?.dashboard_config?.login_bg_image || ''
-  );
+  const PROFILE_PHOTOS_STORAGE_KEY = 'cheongdoji_profile_photos_by_user_v1';
+
+  const [customLogoImg, setCustomLogoImg] = useState(() => {
+    if (siteConfig?.dashboard_config?.login_logo_image) {
+      return siteConfig.dashboard_config.login_logo_image;
+    }
+    try {
+      return localStorage.getItem(LOGIN_ICON_STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  });
+
+  const [customBgImg, setCustomBgImg] = useState(() => {
+    if (siteConfig?.dashboard_config?.login_bg_image) {
+      return siteConfig.dashboard_config.login_bg_image;
+    }
+    try {
+      return localStorage.getItem(LOGIN_BG_STORAGE_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  });
+
   const [profilePhotosByUser, setProfilePhotosByUser] = useState(() => {
     const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
-    return raw && typeof raw === 'object' ? raw : {};
+    if (raw && typeof raw === 'object' && Object.keys(raw).length > 0) {
+      return raw;
+    }
+    try {
+      const cached = localStorage.getItem(PROFILE_PHOTOS_STORAGE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return {};
   });
 
   useEffect(() => {
-    setCustomLogoImg(siteConfig?.dashboard_config?.login_logo_image || '');
-    setCustomBgImg(siteConfig?.dashboard_config?.login_bg_image || '');
-    const raw = siteConfig?.dashboard_config?.profile_photos_by_user;
-    setProfilePhotosByUser(raw && typeof raw === 'object' ? raw : {});
+    const nextLogo = siteConfig?.dashboard_config?.login_logo_image;
+    if (typeof nextLogo === 'string' && nextLogo) {
+      setCustomLogoImg(nextLogo);
+      try {
+        localStorage.setItem(LOGIN_ICON_STORAGE_KEY, nextLogo);
+      } catch (_) {}
+    }
+
+    const nextBg = siteConfig?.dashboard_config?.login_bg_image;
+    if (typeof nextBg === 'string' && nextBg) {
+      setCustomBgImg(nextBg);
+      try {
+        localStorage.setItem(LOGIN_BG_STORAGE_KEY, nextBg);
+      } catch (_) {}
+    }
+
+    const rawPhotos = siteConfig?.dashboard_config?.profile_photos_by_user;
+    if (rawPhotos && typeof rawPhotos === 'object' && Object.keys(rawPhotos).length > 0) {
+      setProfilePhotosByUser(rawPhotos);
+      try {
+        localStorage.setItem(PROFILE_PHOTOS_STORAGE_KEY, JSON.stringify(rawPhotos));
+      } catch (_) {}
+    }
   }, [
     siteConfig?.dashboard_config?.login_logo_image,
     siteConfig?.dashboard_config?.login_bg_image,
@@ -133,24 +180,58 @@ export default function AuthScreen({ supabase, brandTitle = '전북청년도전�
 // 로그인 화면에 머물러 있을 때도 다른 PC에서 변경한 이미지를 실시간 수신
   useEffect(() => {
     if (!supabase) return;
+    let active = true;
+
+    const applyDashVisuals = (dash) => {
+      if (!dash || !active) return;
+      const logo = typeof dash.login_logo_image === 'string' ? dash.login_logo_image : '';
+      const bg = typeof dash.login_bg_image === 'string' ? dash.login_bg_image : '';
+      const photos =
+        dash.profile_photos_by_user && typeof dash.profile_photos_by_user === 'object'
+          ? dash.profile_photos_by_user
+          : {};
+
+      setCustomLogoImg(logo);
+      setCustomBgImg(bg);
+      setProfilePhotosByUser(photos);
+
+      try {
+        if (logo) localStorage.setItem(LOGIN_ICON_STORAGE_KEY, logo);
+        else localStorage.removeItem(LOGIN_ICON_STORAGE_KEY);
+
+        if (bg) localStorage.setItem(LOGIN_BG_STORAGE_KEY, bg);
+        else localStorage.removeItem(LOGIN_BG_STORAGE_KEY);
+
+        localStorage.setItem(PROFILE_PHOTOS_STORAGE_KEY, JSON.stringify(photos));
+      } catch (_) {}
+    };
+
+    // 1) 페이지 열리자마자 Supabase에서 즉시 조회
+    supabase
+      .from('site_settings')
+      .select('dashboard_config')
+      .eq('id', 'default')
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!error && data?.dashboard_config) {
+          applyDashVisuals(data.dashboard_config);
+        }
+      });
+
+    // 2) 실시간 변경 수신
     const channel = supabase
       .channel('auth-screen-site-settings-live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'site_settings', filter: 'id=eq.default' },
         (payload) => {
-          const nextDash = payload?.new?.dashboard_config;
-          if (nextDash) {
-            setCustomLogoImg(nextDash.login_logo_image || '');
-            setCustomBgImg(nextDash.login_bg_image || '');
-            const nextPhotos = nextDash.profile_photos_by_user;
-            setProfilePhotosByUser(nextPhotos && typeof nextPhotos === 'object' ? nextPhotos : {});
-          }
+          applyDashVisuals(payload?.new?.dashboard_config);
         }
       )
       .subscribe();
 
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, [supabase]);
@@ -211,11 +292,17 @@ const saveLoginVisualsToDB = async (patchFields) => {
 
   const handleResetLogoImg = async () => {
     setCustomLogoImg('');
+    try {
+      localStorage.removeItem(LOGIN_ICON_STORAGE_KEY);
+    } catch (_) {}
     await saveLoginVisualsToDB({ login_logo_image: '' });
   };
 
   const handleResetBgImg = async () => {
     setCustomBgImg('');
+    try {
+      localStorage.removeItem(LOGIN_BG_STORAGE_KEY);
+    } catch (_) {}
     await saveLoginVisualsToDB({ login_bg_image: '' });
   };
 

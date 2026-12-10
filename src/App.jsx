@@ -586,6 +586,7 @@ const DEFAULT_DASHBOARD_CONFIG = {
   banner_height: 120,
   sidebar_logo_image: '', // 추가: 모든 PC 공용 사이드바 로고
   sidebar_bg_image: '',
+  page_bg_image: '',
   login_logo_image: '',   // 추가: 모든 PC 공용 로그인 원형 아이콘
   login_bg_image: '',     // 추가: 모든 PC 공용 로그인 배경화면
   profile_photo_image: '', // ◀ 추가: 사이드바·로그인·게시판 공용 프로필 사진
@@ -701,9 +702,14 @@ const normalizeDashboardConfig = (raw) => {
         : DEFAULT_DASHBOARD_CONFIG.banner_height,
     sidebar_logo_image: typeof incoming.sidebar_logo_image === 'string' ? incoming.sidebar_logo_image : '',
     sidebar_bg_image: typeof incoming.sidebar_bg_image === 'string' ? incoming.sidebar_bg_image : '',
+    page_bg_image: typeof incoming.page_bg_image === 'string' ? incoming.page_bg_image : '',
     login_logo_image: typeof incoming.login_logo_image === 'string' ? incoming.login_logo_image : '',
     login_bg_image: typeof incoming.login_bg_image === 'string' ? incoming.login_bg_image : '',
     profile_photo_image: typeof incoming.profile_photo_image === 'string' ? incoming.profile_photo_image : '',
+    profile_photos_by_user:
+      incoming.profile_photos_by_user && typeof incoming.profile_photos_by_user === 'object'
+        ? incoming.profile_photos_by_user
+        : {},
     notices: Array.isArray(incoming.notices)
       ? incoming.notices.map((n, i) => ({
           id: n.id || 'n_' + i,
@@ -1003,19 +1009,28 @@ const VALID_PAGE_IDS = [
   'settings'
 ];
 
-// 사이드바 게시판 버튼 옆 'OO초/분/시간 전' 표시용 포맷터 (24시간 이내만 표시)
+const parseBoardTimestamp = (isoStr) => {
+  if (!isoStr) return NaN;
+  const raw = String(isoStr).trim();
+  const normalized =
+    /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(raw) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(raw)
+      ? `${raw.replace(' ', 'T')}Z`
+      : raw;
+  return new Date(normalized).getTime();
+};
+
+// 사이드바 게시판 버튼 옆 'OO초/분/시간/일 전' 표시용 포맷터
 const formatSidebarBoardAgo = (isoStr, nowMs = Date.now()) => {
-  if (!isoStr) return '';
-  const dt = new Date(isoStr);
-  if (Number.isNaN(dt.getTime())) return '';
-  const diffSec = Math.max(1, Math.floor((nowMs - dt.getTime()) / 1000));
+  const ts = parseBoardTimestamp(isoStr);
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.max(1, Math.floor((nowMs - ts) / 1000));
   if (diffSec < 60) return `${diffSec}초 전`;
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}분 전`;
   const diffHour = Math.floor(diffMin / 60);
   if (diffHour < 24) return `${diffHour}시간 전`;
   const diffDay = Math.floor(diffHour / 24);
-  return `${diffDay}일 전`; // 24시간 이후에도 'N일 전'으로 유지
+  return `${diffDay}일 전`;
 };
 
 const getInitialPage = () => {
@@ -1283,17 +1298,24 @@ function App() {
   const [boardBadgeNow, setBoardBadgeNow] = useState(() => Date.now());
 
   const fetchLatestBoardPostTime = async () => {
-    if (!supabase) {
+    const getLatestFromLocal = () => {
       try {
         const raw = localStorage.getItem(BOARD_LOCAL_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : [];
         if (Array.isArray(parsed) && parsed.length > 0) {
           const sorted = [...parsed].sort(
-            (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+            (a, b) =>
+              (parseBoardTimestamp(b.created_at) || 0) -
+              (parseBoardTimestamp(a.created_at) || 0)
           );
-          setLatestBoardPostAt(sorted[0]?.created_at || null);
+          return sorted[0]?.created_at || null;
         }
       } catch (_) {}
+      return null;
+    };
+
+    if (!supabase) {
+      setLatestBoardPostAt(getLatestFromLocal());
       return;
     }
 
@@ -1304,17 +1326,10 @@ function App() {
       .limit(1)
       .maybeSingle();
 
-    if (!error && data?.created_at) {
-      setLatestBoardPostAt(data.created_at);
-    } else if (error) {
-      // 테이블 미생성 시 로컬 스토리지 폴백 확인
-      try {
-        const raw = localStorage.getItem(BOARD_LOCAL_STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setLatestBoardPostAt(parsed[0]?.created_at || null);
-        }
-      } catch (_) {}
+    if (!error) {
+      setLatestBoardPostAt(data?.created_at || getLatestFromLocal());
+    } else {
+      setLatestBoardPostAt(getLatestFromLocal());
     }
   };
 
@@ -1424,6 +1439,56 @@ function App() {
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
+  };
+
+  const pageBgImg = siteConfig?.dashboard_config?.page_bg_image || '';
+  const pageBgInputRef = useRef(null);
+
+  const handlePageBgChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !file.type.startsWith('image/')) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        const maxSide = 1600;
+        const scale =
+          Math.max(img.width, img.height) > maxSide
+            ? maxSide / Math.max(img.width, img.height)
+            : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const encoded = canvas.toDataURL('image/jpeg', 0.85);
+
+        await saveSettings({
+          ...siteConfig,
+          dashboard_config: {
+            ...(siteConfig.dashboard_config || {}),
+            page_bg_image: encoded
+          }
+        });
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleResetPageBg = async (e) => {
+    e.preventDefault();
+    if (!pageBgImg) return;
+    if (!confirm('페이지 배경 이미지를 기본 배경으로 초기화할까요?')) return;
+    await saveSettings({
+      ...siteConfig,
+      dashboard_config: {
+        ...(siteConfig.dashboard_config || {}),
+        page_bg_image: ''
+      }
+    });
   };
 
   // 계정(user_id)별 프로필 사진 맵
@@ -1786,6 +1851,7 @@ const allParticipantsRes = await supabase
         followups: [],
         managers: []
       });
+      loadSettings(); // 로그인 전 화면에서도 로고·배경 이미지 로드
       return;
     }
     load(currentUserId);
@@ -3299,7 +3365,19 @@ const allParticipantsRes = await supabase
       : '새로 등록';
 
   return (
-    <div className="app-shell">
+    <div
+      className={'app-shell' + (pageBgImg ? ' has-page-bg' : '')}
+      style={
+        pageBgImg
+          ? {
+              backgroundImage: `linear-gradient(rgba(248, 250, 252, 0.78), rgba(241, 245, 249, 0.84)), url(${pageBgImg})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              backgroundAttachment: 'fixed'
+            }
+          : undefined
+      }
+    >
       <aside
         className={'sidebar ' + (mobileNav ? 'show' : '')}
         style={
@@ -3343,6 +3421,13 @@ const allParticipantsRes = await supabase
             hidden
             onChange={handleSidebarBgChange}
           />
+          <input
+            ref={pageBgInputRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={handlePageBgChange}
+          />
           <div style={{ minWidth: 0, flex: 1 }}>
             <b
               className="brand-title-clickable"
@@ -3357,7 +3442,16 @@ const allParticipantsRes = await supabase
             >
               {siteConfig.brand_title || '청도지 WORKSPACE'}
             </b>
-            <small style={{ display: 'block' }}>
+            <small
+              className="brand-subtitle-clickable"
+              onClick={() => pageBgInputRef.current?.click()}
+              onContextMenu={handleResetPageBg}
+              title="클릭하여 전체 페이지 배경 이미지 변경 (우클릭 시 초기화)"
+              style={{
+                display: 'block',
+                cursor: 'pointer'
+              }}
+            >
               {siteConfig.brand_subtitle || 'TEAM MANAGEMENT'}
             </small>
           </div>
@@ -12159,6 +12253,20 @@ useEffect(() => {
   };
 }, [supabase]);
 
+  useEffect(() => {
+    if (!onBoardUpdated) return;
+    if (Array.isArray(posts) && posts.length > 0) {
+      const sorted = [...posts].sort(
+        (a, b) =>
+          (parseBoardTimestamp(b.created_at) || 0) -
+          (parseBoardTimestamp(a.created_at) || 0)
+      );
+      onBoardUpdated(sorted[0]?.created_at || null);
+    } else {
+      onBoardUpdated(null);
+    }
+  }, [posts, onBoardUpdated]);
+
   const compressImageFiles = (fileList, callback) => {
     const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
     if (!files.length) return;
@@ -12251,6 +12359,7 @@ useEffect(() => {
 
       if (!supabase) {
         saveLocalPosts([draftPost, ...posts]);
+        onBoardUpdated?.(draftPost.created_at);
         setNewContent('');
         setNewImages([]);
         return;
@@ -12280,8 +12389,10 @@ useEffect(() => {
       setNewImages([]);
       if (data) {
         const created = normalizeBoardPost(data);
+        onBoardUpdated?.(created.created_at || new Date().toISOString());
         setPosts((prev) => (prev.some((p) => p.id === created.id) ? prev : [created, ...prev]));
       } else {
+        onBoardUpdated?.(new Date().toISOString());
         await fetchPosts();
       }
     } finally {

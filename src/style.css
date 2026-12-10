@@ -173,6 +173,17 @@ button {
   text-underline-offset: 3px;
 }
 
+/* [추가할 코드] - 바로 아래에 붙여넣기 */
+.brand-subtitle-clickable {
+  transition: color 0.16s ease, opacity 0.16s ease;
+}
+
+.brand-subtitle-clickable:hover {
+  color: #1d4ed8 !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .sidebar nav {
   display: grid;
   gap: 8px;
@@ -375,6 +386,7 @@ button {
 .main {
   margin-left: var(--sidebar-w);
   min-height: 100vh;
+  background: transparent;
 }
 
 .topbar {
