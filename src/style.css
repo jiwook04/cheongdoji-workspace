@@ -101,20 +101,52 @@ button {
   background: var(--bg-app);
 }
 
-/* 사이드바 */
+/* 사이드바 전체: 2번 오로라 색조 순환 + 은은한 깊이감 */
 .sidebar {
   width: var(--sidebar-w);
-  /* 파란색 계열의 은은한 그라데이션으로 본문 페이지(#f8fafc)와 명확히 구분 */
-  background: linear-gradient(180deg, #e8f1fb 0%, #dce9f9 100%);
+  background: linear-gradient(160deg, #e0f2fe 0%, #dbeafe 48%, #e0e7ff 100%);
   color: var(--text-primary);
   border-right: 1px solid #bfdbfe;
   position: fixed;
   inset: 0 auto 0 0;
-  /* 상단 여백을 28px로 늘려 메인 제목/부제/아이콘을 상단과 띄움 */
   padding: 28px 14px 18px;
   display: flex;
   flex-direction: column;
   z-index: 20;
+  overflow: hidden;
+  animation:
+    sidebarAuroraHue 20s ease-in-out infinite alternate,
+    sidebarAmbientPulse 14s ease-in-out infinite;
+}
+
+/* 추가 애니메이션 ①: 배경 뒤에서 천천히 회전하며 부유하는 오로라 빛망울 */
+.sidebar::before {
+  content: '';
+  position: absolute;
+  inset: -35%;
+  background:
+    radial-gradient(circle at 25% 25%, rgba(56, 189, 248, 0.24) 0%, rgba(56, 189, 248, 0) 52%),
+    radial-gradient(circle at 78% 72%, rgba(129, 140, 248, 0.22) 0%, rgba(129, 140, 248, 0) 55%),
+    radial-gradient(circle at 30% 85%, rgba(186, 230, 253, 0.28) 0%, rgba(186, 230, 253, 0) 50%);
+  pointer-events: none;
+  z-index: -1;
+  animation: sidebarAuroraOrbit 18s ease-in-out infinite alternate;
+}
+
+/* 추가 애니메이션 ②: 위에서 아래로 대각선 윤슬처럼 스쳐가는 맑은 빛결 */
+.sidebar::after {
+  content: '';
+  position: absolute;
+  inset: -80% -40%;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0) 35%,
+    rgba(255, 255, 255, 0.322) 50%,
+    rgba(255, 255, 255, 0) 65%
+  );
+  pointer-events: none;
+  z-index: -1;
+  animation: sidebarDiagonalSheen 15s ease-in-out infinite;
 }
 
 .brand {
@@ -173,22 +205,12 @@ button {
   text-underline-offset: 3px;
 }
 
-/* [추가할 코드] - 바로 아래에 붙여넣기 */
-.brand-subtitle-clickable {
-  transition: color 0.16s ease, opacity 0.16s ease;
-}
-
-.brand-subtitle-clickable:hover {
-  color: #1d4ed8 !important;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .sidebar nav {
   display: grid;
   gap: 8px;
   overflow-y: auto;
-  padding: 4px 2px; /* 기존 padding-right: 2px; 대신 상하 4px 여백 추가 */
+  padding: 4px 2px;
+  background: transparent;
 }
 
 .nav-item {
@@ -386,7 +408,6 @@ button {
 .main {
   margin-left: var(--sidebar-w);
   min-height: 100vh;
-  background: transparent;
 }
 
 .topbar {
@@ -2270,6 +2291,67 @@ tbody tr:hover {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 1) 오로라 색조 순환 (하늘색 ↔ 블루 ↔ 연보라) */
+@keyframes sidebarAuroraHue {
+  0% {
+    filter: hue-rotate(-12deg) brightness(1);
+  }
+  50% {
+    filter: hue-rotate(6deg) brightness(1.02);
+  }
+  100% {
+    filter: hue-rotate(18deg) brightness(1.01);
+  }
+}
+
+/* 2) 안쪽 테두리 빛의 은은한 호흡 */
+@keyframes sidebarAmbientPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 20px rgba(147, 197, 253, 0.22);
+  }
+  50% {
+    box-shadow: inset 0 0 38px rgba(96, 165, 250, 0.42);
+  }
+}
+
+/* 3) 오로라 빛망울의 느린 궤도 회전 및 확대·축소 */
+@keyframes sidebarAuroraOrbit {
+  0% {
+    transform: rotate(0deg) scale(0.96) translateY(4%);
+  }
+  50% {
+    transform: rotate(18deg) scale(1.05) translateY(-3%);
+  }
+  100% {
+    transform: rotate(-14deg) scale(1.02) translateY(2%);
+  }
+}
+
+/* 4) 대각선 윤슬 빛결 흐름 */
+@keyframes sidebarDiagonalSheen {
+  0% {
+    transform: translate(-35%, -35%);
+  }
+  50% {
+    transform: translate(35%, 35%);
+  }
+  100% {
+    transform: translate(-35%, -35%);
+  }
+}
+
+@keyframes sidebarWholeWave {
+  0% {
+    background-position: 0% 20%;
+  }
+  50% {
+    background-position: 100% 80%;
+  }
+  100% {
+    background-position: 0% 20%;
   }
 }
 
