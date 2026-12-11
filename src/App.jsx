@@ -754,7 +754,16 @@ const parseLinkageMeta = (record) => {
   const docStatus = LINKAGE_DOC_STATUSES.includes(meta.doc_status)
     ? meta.doc_status
     : '서류 제출전';
-  const completed = Boolean(meta.completed);
+  // 기존 단일 completed 데이터가 true였던 행은 등록된 프로그램 전체가 완료된 것으로 호환 처리
+  const rawCompletedList = Array.isArray(meta.completed_programs)
+    ? parseProgramsList(meta.completed_programs).filter((p) => programs.includes(p))
+    : meta.completed
+    ? [...programs]
+    : [];
+  const completed =
+    programs.length > 0
+      ? rawCompletedList.length > 0 && rawCompletedList.length === programs.length
+      : Boolean(meta.completed);
   const note =
     record?.content !== undefined && record?.content !== null
       ? String(record.content)
@@ -768,6 +777,7 @@ const parseLinkageMeta = (record) => {
     program,
     doc_status: docStatus,
     completed,
+    completed_programs: rawCompletedList,
     note
   };
 };
@@ -1184,6 +1194,106 @@ function App() {
 
   const currentUserId = session?.user?.id || null;
 
+  // ▼ [App.jsx - const currentUserId = session?.user?.id || null; 바로 아래에 추가]
+  const AWAY_TIMEOUT_MS = 30 * 60 * 1000; // 30분
+  const awayTimerRef = useRef(null);
+  const awayStatusRef = useRef('로그인'); // '로그인' | '자리비움'
+
+  const updateCurrentManagerPresence = async (nextStatus) => {
+    if (!supabase || !session?.user) return;
+    awayStatusRef.current = nextStatus;
+
+    const u = session.user;
+    const isOnline = nextStatus === '로그인';
+    const nowIso = new Date().toISOString();
+    const cleanName = stripRolePrefix(
+      u.user_metadata?.full_name ||
+        u.user_metadata?.name ||
+        (u.email ? u.email.split('@')[0] : '')
+    ).trim();
+    const userEmail = String(u.email || '').trim().toLowerCase();
+
+    const matched = (rows.managers || []).find((m) => {
+      if (m.user_id && String(m.user_id) === String(u.id)) return true;
+      if (m.email && userEmail && String(m.email).trim().toLowerCase() === userEmail) return true;
+      return cleanName && stripRolePrefix(m.name).trim() === cleanName;
+    });
+
+    const patchPayload = {
+      is_logged_in: isOnline,
+      status: nextStatus,
+      last_seen_at: nowIso
+    };
+
+    if (matched?.id) {
+      await supabase.from('managers').update(patchPayload).eq('id', matched.id);
+    } else if (u.id) {
+      await supabase.from('managers').update(patchPayload).eq('user_id', u.id);
+    }
+  };
+
+  useEffect(() => {
+    if (!supabase || !session?.user) return;
+
+    const AWAY_STORAGE_KEY = `cheongdoji_away_hidden_at_${session.user.id}`;
+
+    const clearAwayTimer = () => {
+      if (awayTimerRef.current) {
+        clearTimeout(awayTimerRef.current);
+        awayTimerRef.current = null;
+      }
+    };
+
+    const markActiveLogin = () => {
+      clearAwayTimer();
+      try {
+        localStorage.removeItem(AWAY_STORAGE_KEY);
+      } catch (_) {}
+      if (awayStatusRef.current !== '로그인') {
+        updateCurrentManagerPresence('로그인');
+      }
+    };
+
+    const scheduleAwayAfter30Min = () => {
+      clearAwayTimer();
+      let hiddenAt = Date.now();
+      try {
+        const saved = Number(localStorage.getItem(AWAY_STORAGE_KEY) || 0);
+        if (saved > 0) hiddenAt = saved;
+        else localStorage.setItem(AWAY_STORAGE_KEY, String(hiddenAt));
+      } catch (_) {}
+
+      const remaining = Math.max(0, AWAY_TIMEOUT_MS - (Date.now() - hiddenAt));
+      awayTimerRef.current = setTimeout(() => {
+        updateCurrentManagerPresence('자리비움');
+      }, remaining);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        scheduleAwayAfter30Min();
+      } else {
+        markActiveLogin();
+      }
+    };
+
+    // 페이지 최초 진입/새로고침 시 활성화 상태라면 즉시 '로그인' 반영
+    if (!document.hidden) {
+      updateCurrentManagerPresence('로그인');
+    } else {
+      scheduleAwayAfter30Min();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', markActiveLogin);
+
+    return () => {
+      clearAwayTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', markActiveLogin);
+    };
+  }, [session?.user?.id]);
+
   // 로그인 상태 동기화 + 1분 하트비트 + 창 닫기(pagehide) 오프라인 처리 (하나로 통합)
   useEffect(() => {
     if (!supabase || !session?.user) return;
@@ -1246,6 +1356,14 @@ function App() {
 
   // 로그아웃 버튼 핸들러
   const handleLogout = async () => {
+    if (!supabase) return;
+    if (session?.user?.id) {
+      await supabase
+        .from('managers')
+        .update({ is_logged_in: false, status: '로그아웃', last_seen_at: new Date().toISOString() })
+        .eq('user_id', session.user.id);
+    }
+    await supabase.auth.signOut();
     const activeUser = session?.user;
 
     if (supabase && activeUser) {
@@ -1372,15 +1490,21 @@ function App() {
     // 2. 사후연계: 연계율 완료 건수와 동일 (완료 체크된 행 기준, 연계 프로그램 수만큼 합산)
     const linkageCount = (rows.consultations || []).reduce((sum, c) => {
       const meta = parseLinkageMeta(c);
-      if (!meta.completed) return sum;
-      const activeProgs = parseProgramsList(meta.programs);
-      return sum + (activeProgs.length > 0 ? activeProgs.length : 1);
+      return sum + (meta.completed_programs?.length || 0);
     }, 0);
 
-    // 3. 담당자 관리: 현재 온라인 상태인 담당자 수
-    const onlineManagerCount = (rows.managers || []).filter(
-      (m) => Boolean(m.is_logged_in)
-    ).length;
+    // 3. 담당자 관리: ManagerManagementSection의 getManagerPresenceState와 동일한 기준으로 로그인 인원 집계
+    const onlineManagerCount = (rows.managers || []).filter((m) => {
+      if (!m) return false;
+      const st = String(m.status || '').trim();
+      if (st === '자리비움' || st === '로그아웃' || st === '오프라인') return false;
+      return (
+        m.is_logged_in === true ||
+        m.logged_in === true ||
+        m.online === true ||
+        st === '로그인'
+      );
+    }).length;
 
     return {
       participants: `${participantCount}명`,
@@ -1927,7 +2051,7 @@ const allParticipantsRes = await supabase
       ...dbPayload,
       menu_order: orderedMenus
     });
-    setSavedNotice('설정이 저장되었습니다.');
+    setSavedNotice('');
   };
 
   const handleProfilePhotoChange = (e) => {
@@ -2496,11 +2620,23 @@ const allParticipantsRes = await supabase
         ? parseProgramsList(patchMeta.program)
         : currentMeta.programs;
     const nextProgramDisplay = formatProgramsDisplay(nextPrograms);
+    const rawNextCompleted =
+      patchMeta.completed_programs !== undefined
+        ? parseProgramsList(patchMeta.completed_programs)
+        : currentMeta.completed_programs || [];
+    const validCompletedPrograms = rawNextCompleted.filter((p) => nextPrograms.includes(p));
+    const nextCompletedBool =
+      nextPrograms.length > 0
+        ? validCompletedPrograms.length === nextPrograms.length
+        : Boolean(patchMeta.completed ?? currentMeta.completed);
+
     const nextMeta = {
       ...currentMeta,
       ...patchMeta,
       programs: nextPrograms,
-      program: nextProgramDisplay
+      program: nextProgramDisplay,
+      completed_programs: validCompletedPrograms,
+      completed: nextCompletedBool
     };
     const updatedPayload = {
       category: nextProgramDisplay,
@@ -3179,7 +3315,7 @@ const allParticipantsRes = await supabase
               diff = String(mA.doc_status || '').localeCompare(String(mB.doc_status || ''), 'ko', { sensitivity: 'base' });
               if (mode === 'desc') diff = -diff;
             } else if (colKey === 'completed') {
-              diff = Number(Boolean(mA.completed)) - Number(Boolean(mB.completed));
+              diff = (mA.completed_programs?.length || 0) - (mB.completed_programs?.length || 0);
               if (mode === 'desc') diff = -diff;
             }
             if (diff !== 0) return diff;
@@ -5346,123 +5482,137 @@ function SiteSettingsPage({ config, onSave, notice }) {
           }}
         />
       ) : (
-        <form className="panel" onSubmit={handleSubmit}>
-          <div className="panel-head">
-            <div>
-              <h2>브랜드 및 안내 문구</h2>
-              <p>사이드바와 대시보드 상단에 표시되는 텍스트입니다.</p>
+        <form onSubmit={handleSubmit}>
+        <div className="site-settings-split-grid">
+          {/* 왼쪽 칸: 브랜드 및 안내 문구 */}
+          <div className="panel">
+            <div className="panel-head">
+              <div>
+                <h2>브랜드 및 안내 문구</h2>
+                <p>사이드바와 대시보드 상단에 표시되는 텍스트입니다.</p>
+              </div>
+            </div>
+
+            <div className="settings-stack-list">
+              <label className="settings-stack-field">
+                <span>사이드바 메인 제목</span>
+                <input
+                  type="text"
+                  value={draft.brand_title || ''}
+                  onChange={(e) => setDraft({ ...draft, brand_title: e.target.value })}
+                />
+              </label>
+
+              <label className="settings-stack-field">
+                <span>사이드바 부제</span>
+                <input
+                  type="text"
+                  value={draft.brand_subtitle || ''}
+                  onChange={(e) => setDraft({ ...draft, brand_subtitle: e.target.value })}
+                />
+              </label>
+
+              <label className="settings-stack-field">
+                <span>대시보드 인사말</span>
+                <input
+                  type="text"
+                  value={draft.welcome_title || ''}
+                  onChange={(e) => setDraft({ ...draft, welcome_title: e.target.value })}
+                />
+              </label>
+
+              <label className="settings-stack-field">
+                <span>대시보드 설명 문구</span>
+                <input
+                  type="text"
+                  value={draft.welcome_subtitle || ''}
+                  onChange={(e) => setDraft({ ...draft, welcome_subtitle: e.target.value })}
+                />
+              </label>
             </div>
           </div>
 
-          <div className="form-grid">
-            <label>
-              사이드바 메인 제목
-              <input
-                type="text"
-                value={draft.brand_title || ''}
-                onChange={(e) => setDraft({ ...draft, brand_title: e.target.value })}
-              />
-            </label>
-            <label>
-              사이드바 부제
-              <input
-                type="text"
-                value={draft.brand_subtitle || ''}
-                onChange={(e) => setDraft({ ...draft, brand_subtitle: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              대시보드 인사말
-              <input
-                type="text"
-                value={draft.welcome_title || ''}
-                onChange={(e) => setDraft({ ...draft, welcome_title: e.target.value })}
-              />
-            </label>
-            <label className="wide">
-              대시보드 설명 문구
-              <input
-                type="text"
-                value={draft.welcome_subtitle || ''}
-                onChange={(e) => setDraft({ ...draft, welcome_subtitle: e.target.value })}
-              />
-            </label>
-          </div>
+          {/* 오른쪽 칸: 메뉴 이름·순서 및 노출 설정 */}
+          <div className="panel">
+            <div className="panel-head">
+              <div>
+                <h2>메뉴 이름·순서 및 노출 설정</h2>
+                <p>위·아래 화살표로 사이드바 순서를 변경하고, 원하는 메뉴명을 입력하거나 숨길 수 있습니다.</p>
+              </div>
+            </div>
 
-          <div className="panel-head" style={{ marginTop: '24px' }}>
-            <div>
-              <h2>메뉴 이름·순서 및 노출 설정</h2>
-              <p>위·아래 화살표로 사이드바 순서를 변경하고, 원하는 메뉴명을 입력하거나 숨길 수 있습니다.</p>
+            <div className="settings-stack-list">
+              {currentOrder.map((id, idx) => {
+                const defaultLabel = navMap[id] || id;
+                const isHidden = draft.hidden_menus.includes(id);
+                return (
+                  <div key={id} className="settings-menu-item-row">
+                    <div className="order-btns" style={{ marginLeft: 0 }}>
+                      <span className="order-badge">#{idx + 1}</span>
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveMenu(idx, -1)}
+                        title="위로 이동"
+                      >
+                        <ArrowUp size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === currentOrder.length - 1}
+                        onClick={() => moveMenu(idx, 1)}
+                        title="아래로 이동"
+                      >
+                        <ArrowDown size={14} />
+                      </button>
+                    </div>
+
+                    <div className="settings-menu-item-body">
+                      <div className="settings-menu-item-header">
+                        <b>기본 메뉴: {defaultLabel}</b>
+                        <label className="settings-menu-hide-check">
+                          <input
+                            type="checkbox"
+                            checked={isHidden}
+                            onChange={() => toggleHidden(id)}
+                          />
+                          <span>숨기기</span>
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder={defaultLabel}
+                        value={draft.custom_labels?.[id] ?? ''}
+                        onChange={(e) => changeLabel(id, e.target.value)}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
+        </div>
 
-          <div className="form-grid">
-            {currentOrder.map((id, idx) => {
-              const defaultLabel = navMap[id] || id;
-              const isHidden = draft.hidden_menus.includes(id);
-              return (
-                <div key={id} className="event-row wide" style={{ gap: '12px' }}>
-                  <div className="order-btns" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <span className="order-badge">#{idx + 1}</span>
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveMenu(idx, -1)}
-                      title="위로 이동"
-                    >
-                      <ArrowUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === currentOrder.length - 1}
-                      onClick={() => moveMenu(idx, 1)}
-                      title="아래로 이동"
-                    >
-                      <ArrowDown size={14} />
-                    </button>
-                  </div>
-                  <div className="event-info" style={{ flex: 1 }}>
-                    <b>기본 메뉴: {defaultLabel}</b>
-                    <input
-                      type="text"
-                      placeholder={defaultLabel}
-                      value={draft.custom_labels?.[id] ?? ''}
-                      onChange={(e) => changeLabel(id, e.target.value)}
-                    />
-                  </div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <input
-                      type="checkbox"
-                      checked={isHidden}
-                      onChange={() => toggleHidden(id)}
-                    />
-                    <span>숨기기</span>
-                  </label>
-                </div>
-              );
-            })}
-          </div>
+        {notice && <p className="save-notice">{notice}</p>}
 
-          {notice && <p className="save-notice">{notice}</p>}
-
-          <div className="modal-actions" style={{ marginTop: '20px' }}>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() =>
-                setDraft({
-                  ...config,
-                  hidden_menus: [],
-                  custom_labels: {},
-                  menu_order: DEFAULT_MENU_ORDER
-                })
-              }
-            >
-              메뉴 이름·순서 초기화
-            </button>
-            <button type="submit" className="primary">설정 저장</button>
-          </div>
-        </form>
+        <div className="modal-actions" style={{ marginTop: '20px' }}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              setDraft({
+                ...config,
+                hidden_menus: [],
+                custom_labels: {},
+                menu_order: DEFAULT_MENU_ORDER
+              })
+            }
+          >
+            메뉴 이름·순서 초기화
+          </button>
+          <button type="submit" className="primary">설정 저장</button>
+        </div>
+      </form>
       )}
     </>
   );
@@ -6839,6 +6989,198 @@ function MultiProgramCellPicker({ programs, onChangePrograms }) {
   );
 }
 
+// [사후연계] 완료 열 전용 O/O 완료 버튼 및 다중 선택 팝오버 컴포넌트
+function LinkageCompleteCellPicker({ programs = [], completedPrograms = [], onChangeCompletedPrograms }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutsideClick = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [open]);
+
+  const registeredList = parseProgramsList(programs);
+  const doneList = parseProgramsList(completedPrograms).filter((p) => registeredList.includes(p));
+  const totalCount = registeredList.length;
+  const doneCount = doneList.length;
+
+  const isAllDone = totalCount > 0 && doneCount === totalCount;
+  const isPartialDone = doneCount > 0 && doneCount < totalCount;
+
+  const toggleItem = (prog) => {
+    const exists = doneList.includes(prog);
+    const next = exists ? doneList.filter((item) => item !== prog) : [...doneList, prog];
+    onChangeCompletedPrograms?.(next);
+  };
+
+  return (
+    <div ref={boxRef} style={{ position: 'relative', display: 'inline-block' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        title={
+          totalCount === 0
+            ? '먼저 사후연계 프로그램을 선택해 주세요'
+            : '클릭하여 완료된 사후연계 프로그램 선택'
+        }
+        style={{
+          padding: '4px 9px',
+          borderRadius: 'var(--radius-control, 4px)',
+          fontSize: '12px',
+          fontWeight: 700,
+          cursor: 'pointer',
+          whiteSpace: 'nowrap',
+          border: isAllDone
+            ? '1px solid #27a355c9'
+            : isPartialDone
+            ? '1px solid #366ba7'
+            : '1px solid #cbd5e1',
+          backgroundColor: isAllDone
+            ? '#dcfce7'
+            : isPartialDone
+            ? '#dbeafe'
+            : '#f8fafc',
+          color: isAllDone
+            ? '#146834'
+            : isPartialDone
+            ? '#1e40af'
+            : '#475569'
+        }}
+      >
+        {doneCount}/{totalCount} 완료
+      </button>
+
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            right: 0,
+            zIndex: 70,
+            minWidth: '220px',
+            backgroundColor: '#ffffff',
+            border: '1px solid #cbd5e1',
+            borderRadius: '10px',
+            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.16)',
+            padding: '10px',
+            textAlign: 'left'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '8px',
+              paddingBottom: '6px',
+              borderBottom: '1px solid #e2e8f0'
+            }}
+          >
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
+              완료 프로그램 선택 ({doneCount}/{totalCount})
+            </span>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                cursor: 'pointer',
+                color: '#64748b',
+                padding: '2px'
+              }}
+            >
+              <X size={14} />
+            </button>
+          </div>
+
+          {totalCount === 0 ? (
+            <div style={{ fontSize: '12px', color: '#64748b', padding: '6px 2px' }}>
+              등록된 사후연계 프로그램이 없습니다.
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', gap: '4px', marginBottom: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => onChangeCompletedPrograms?.([...registeredList])}
+                  style={{
+                    flex: 1,
+                    fontSize: '11.5px',
+                    padding: '4px 6px',
+                    borderRadius: '6px',
+                    border: '1px solid #93c5fd',
+                    backgroundColor: '#eff6ff',
+                    color: '#1d4ed8',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  전체 선택
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeCompletedPrograms?.([])}
+                  style={{
+                    flex: 1,
+                    fontSize: '11.5px',
+                    padding: '4px 6px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    backgroundColor: '#f8fafc',
+                    color: '#475569',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  전체 해제
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                {registeredList.map((prog) => {
+                  const checked = doneList.includes(prog);
+                  const st = getProgramStyle(prog);
+                  return (
+                    <label
+                      key={prog}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        padding: '5px 7px',
+                        borderRadius: '6px',
+                        backgroundColor: checked ? st.bg : 'transparent',
+                        color: checked ? st.text : '#1e293b',
+                        fontWeight: checked ? 700 : 500
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleItem(prog)}
+                      />
+                      <span>{prog}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // 표 안의 텍스트 셀 클릭 시 바로 입력/수정 가능한 컴포넌트
 function InlineEditableTextCell({ value, placeholder = '-', onCommit }) {
   const [editingText, setEditingText] = useState(false);
@@ -7028,10 +7370,10 @@ function DataTable({
       ['name', '이름', { width: '13%' }],
       ['cohort', '기수', { width: '6%' }],
       ['program_type', '유형', { width: '6%' }],
-      ['program', '사후연계 프로그램', { width: '25%' }],
+      ['program', '사후연계 프로그램', { width: '24%' }],
       ['doc_status', '서류 제출 상태', { width: '14%' }],
-      ['note', '특이사항', { width: '18%' }],
-      ['completed', '완료', { width: '5%' }]
+      ['completed', '완료', { width: '92px' }],
+      ['note', '특이사항', { width: '16%' }]
     ];
 
     return (
@@ -7046,10 +7388,10 @@ function DataTable({
               <col style={{ width: '13%' }} />
               <col style={{ width: '6%' }} />
               <col style={{ width: '6%' }} />
-              <col style={{ width: '25%' }} />
+              <col style={{ width: '24%' }} />
               <col style={{ width: '14%' }} />
+              <col style={{ width: '92px' }} />
               <col />
-              <col style={{ width: '48px' }} />
               <col style={{ width: '56px' }} />
             </colgroup>
             <thead>
@@ -7111,15 +7453,38 @@ function DataTable({
                         onChange={() => onToggleSelectId?.(r.id)}
                       />
                     </td>
-                    <td style={{ ...centerCell, padding: '6px 4px' }}>
-                      <div className="linkage-name-cell">
-                        <span className="linkage-profile-circle" aria-hidden="true">
+                    <td style={{ ...centerCell, padding: '6px 4px', verticalAlign: 'middle' }}>
+                      <div
+                        className="linkage-name-cell"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          minHeight: '28px',
+                          margin: '0 auto',
+                          verticalAlign: 'middle'
+                        }}
+                      >
+                        <span
+                          className="linkage-profile-circle"
+                          aria-hidden="true"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                            overflow: 'hidden',
+                            borderRadius: '50%'
+                          }}
+                        >
                           <svg
                             viewBox="0 0 36 36"
                             width="100%"
                             height="100%"
                             fill="none"
                             xmlns="http://www.w3.org/2000/svg"
+                            style={{ display: 'block' }}
                           >
                             <rect width="36" height="36" fill="#CBD5E1" />
                             <circle cx="18" cy="13.5" r="6" fill="#FFFFFF" />
@@ -7129,7 +7494,17 @@ function DataTable({
                             />
                           </svg>
                         </span>
-                        <b className="linkage-name-text">{displayName}</b>
+                        <b
+                          className="linkage-name-text"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            lineHeight: 1.2,
+                            margin: 0
+                          }}
+                        >
+                          {displayName}
+                        </b>
                       </div>
                     </td>
                     <td style={{ ...centerCell, padding: '6px 2px' }}>
@@ -7210,20 +7585,20 @@ function DataTable({
                         ))}
                       </select>
                     </td>
+                    <td style={{ ...centerCell, overflow: 'visible', padding: '6px 4px' }}>
+                      <LinkageCompleteCellPicker
+                        programs={meta.programs}
+                        completedPrograms={meta.completed_programs}
+                        onChangeCompletedPrograms={(nextCompletedList) =>
+                          onUpdateLinkageInline?.(r, { completed_programs: nextCompletedList })
+                        }
+                      />
+                    </td>
                     <td style={{ ...centerCell, padding: '6px 4px', wordBreak: 'break-word' }}>
                       <InlineEditableTextCell
                         value={meta.note}
                         placeholder="-"
                         onCommit={(nextNote) => onUpdateLinkageInline?.(r, { note: nextNote })}
-                      />
-                    </td>
-                    <td style={{ ...centerCell, padding: '6px 2px' }}>
-                      <input
-                        type="checkbox"
-                        className="pure-complete-checkbox"
-                        aria-label={`${displayName} 완료 체크`}
-                        checked={Boolean(meta.completed)}
-                        onChange={() => onToggleLinkageCompleted?.(r)}
                       />
                     </td>
                     <td style={{ ...centerCell, padding: '6px 2px', whiteSpace: 'nowrap' }}>
@@ -8630,10 +9005,10 @@ function LinkageManagementSection({
         }
       });
 
-      // 완료된 연계 프로그램 갯수
-      if (meta.completed) {
-        completedProgramCount += activeProgs.length > 0 ? activeProgs.length : 1;
-      } else {
+      // 체크한 프로그램 개수만큼 연계 건수 추가
+      const checkedCount = meta.completed_programs?.length || 0;
+      completedProgramCount += checkedCount;
+      if (activeProgs.length === 0 || checkedCount < activeProgs.length) {
         uncompletedCount += 1;
       }
 
@@ -8715,9 +9090,13 @@ function LinkageManagementSection({
           : progList.includes(programFilter));
       const matchDocStatus =
         docStatusFilter === 'ALL' || String(meta.doc_status || '서류 제출전') === docStatusFilter;
+      const isRowCompleted =
+        progList.length > 0
+          ? (meta.completed_programs?.length || 0) === progList.length
+          : Boolean(meta.completed);
       const matchCompleted =
         completedFilter === 'ALL' ||
-        (completedFilter === 'DONE' ? Boolean(meta.completed) : !meta.completed);
+        (completedFilter === 'DONE' ? isRowCompleted : !isRowCompleted);
 
       return (
         matchSearch &&
@@ -8862,7 +9241,7 @@ function LinkageManagementSection({
           </div>
           <div className="linkage-rate-body">
             <div className="linkage-rate-numbers">
-              <strong className="linkage-rate-number" style={{ color: '#15803d' }}>
+              <strong className="linkage-rate-number" style={{ color: '#1e328a' }}>
                 {summaryStats.linkageRate}
                 <small>%</small>
               </strong>
@@ -8873,31 +9252,31 @@ function LinkageManagementSection({
             <div className="linkage-rate-chart" aria-label={`연계율 ${summaryStats.linkageRate}% 그래프`}>
   {(() => {
     const clampedRate = Math.max(0, Math.min(100, summaryStats.linkageRate));
-    const r = 34;
+    const r = 45;
     const c = 2 * Math.PI * r;
     const dash = (clampedRate / 100) * c;
     return (
-      <svg viewBox="0 0 92 92" width="92" height="92" className="linkage-donut-svg">
+      <svg viewBox="0 0 120 120" width="120" height="120" className="linkage-donut-svg">
         <circle
           className="linkage-donut-track"
-          cx="46"
-          cy="46"
+          cx="60"
+          cy="60"
           r={r}
           fill="none"
-          stroke="#dcfce7"
-          strokeWidth="11"
+          style={{ stroke: '#bfdbfe' }}
+          strokeWidth="15"
         />
         <circle
           className="linkage-donut-progress"
-          cx="46"
-          cy="46"
+          cx="60"
+          cy="60"
           r={r}
           fill="none"
-          stroke="#16a34a"
-          strokeWidth="11"
+          style={{ stroke: '#1e3a8a' }}
+          strokeWidth="15"
           strokeLinecap="butt"
           strokeDasharray={`${dash} ${c}`}
-          transform="rotate(-90 46 46)"
+          transform="rotate(-90 60 60)"
         />
       </svg>
     );
@@ -10480,7 +10859,7 @@ function ParticipantManagementSection({
                 style={{
                   color: '#1e3a8a',
                   wordBreak: 'keep-all',
-                  fontSize: '25px'
+                  fontSize: '30px'
                 }}
               >
                 {classCardCohorts}
@@ -12129,22 +12508,22 @@ function ManagerBoardSection({
     return String(item.author_name || '').trim() === String(currentUserName || '').trim();
   };
 
-  const isManagerOnline = (mgr) => {
-    if (!mgr) return false;
-    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true) return true;
-    if (String(mgr.status || '').trim() === '로그인') return true;
-    if (mgr.user_id && currentUserId && String(mgr.user_id) === String(currentUserId)) return true;
-    if (
-      mgr.email &&
-      currentUserEmail &&
-      String(mgr.email).trim().toLowerCase() === String(currentUserEmail).trim().toLowerCase()
-    ) {
-      return true;
+  const getManagerBoardPresence = (mgr) => {
+    if (!mgr) return 'offline';
+    const st = String(mgr.status || '').trim();
+    if (st === '자리비움') return 'away';
+    if (st === '로그아웃' || st === '오프라인') return 'offline';
+
+    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true || st === '로그인') {
+      return 'online';
     }
-    const cleanMgrName = stripRolePrefix(mgr.name).trim();
-    const cleanUserName = stripRolePrefix(currentUserName).trim();
-    if (cleanMgrName && cleanUserName && cleanMgrName === cleanUserName) return true;
-    return false;
+    if (mgr.last_seen_at) {
+      const diff = Date.now() - new Date(mgr.last_seen_at).getTime();
+      if (!Number.isNaN(diff) && diff >= 30 * 60 * 1000 && diff < 12 * 60 * 60 * 1000) {
+        return 'away';
+      }
+    }
+    return 'offline';
   };
 
   const loadLocalPosts = () => {
@@ -13107,37 +13486,45 @@ useEffect(() => {
 
   // 담당 매니저 목록 (등록된 managers 기반, 비어있으면 현재 로그인 사용자 표시)
   const displayManagers = useMemo(() => {
-  const list = (managers || []).map((m) => ({
-    id: m.id || m.name,
-    name: stripRolePrefix(m.name).trim() || '매니저',
-    role: m.role || '매니저',
-    online: isManagerOnline(m),
-    photoUrl: getManagerRowPhoto(m)
-  }));
-  if (list.length > 0) {
-    return list.sort((a, b) => {
-      if (a.online !== b.online) return a.online ? -1 : 1;
-      return a.name.localeCompare(b.name, 'ko');
+    const orderRank = { online: 0, away: 1, offline: 2 };
+    const list = (managers || []).map((m) => {
+      const presence = getManagerBoardPresence(m);
+      return {
+        id: m.id || m.name,
+        name: stripRolePrefix(m.name).trim() || '매니저',
+        role: m.role || '매니저',
+        presence,
+        online: presence === 'online',
+        photoUrl: getManagerRowPhoto(m)
+      };
     });
-  }
-  return [
-    {
-      id: currentUserId || 'me',
-      name: stripRolePrefix(currentUserName).trim() || '매니저',
-      role: currentUserRole || '매니저',
-      online: true,
-      photoUrl: (currentUserId && photosMap[currentUserId]) || profilePhotoImg || ''
+    if (list.length > 0) {
+      return list.sort((a, b) => {
+        if (orderRank[a.presence] !== orderRank[b.presence]) {
+          return orderRank[a.presence] - orderRank[b.presence];
+        }
+        return a.name.localeCompare(b.name, 'ko');
+      });
     }
-  ];
-}, [
-  managers,
-  currentUserId,
-  currentUserName,
-  currentUserRole,
-  currentUserEmail,
-  photosMap,
-  profilePhotoImg
-]);
+    return [
+      {
+        id: currentUserId || 'me',
+        name: stripRolePrefix(currentUserName).trim() || '매니저',
+        role: currentUserRole || '매니저',
+        presence: 'online',
+        online: true,
+        photoUrl: (currentUserId && photosMap[currentUserId]) || profilePhotoImg || ''
+      }
+    ];
+  }, [
+    managers,
+    currentUserId,
+    currentUserName,
+    currentUserRole,
+    currentUserEmail,
+    photosMap,
+    profilePhotoImg
+  ]);
 
   // 공감 총계 상세 모달 대상 게시글
   const [reactionBreakdownPostId, setReactionBreakdownPostId] = useState(null);
@@ -13467,12 +13854,29 @@ useEffect(() => {
                       </div>
                     </div>
                     <span
-                      className={
-                        'board-presence-dot ' + (mgr.online ? 'is-online' : 'is-offline')
-                      }
-                      title={mgr.online ? '로그인 중' : '로그아웃'}
-                      aria-label={mgr.online ? '로그인 상태' : '로그아웃 상태'}
-                    />
+    className={
+      'board-presence-dot ' +
+      (mgr.presence === 'online'
+        ? 'is-online'
+        : mgr.presence === 'away'
+        ? 'is-away'
+        : 'is-offline')
+    }
+    title={
+      mgr.presence === 'online'
+        ? '로그인 중'
+        : mgr.presence === 'away'
+        ? '자리비움 (30분 이상 미접속)'
+        : '로그아웃'
+    }
+    aria-label={
+      mgr.presence === 'online'
+        ? '로그인 상태'
+        : mgr.presence === 'away'
+        ? '자리비움 상태'
+        : '로그아웃 상태'
+    }
+  />
                   </div>
                 ))}
               </div>
@@ -15012,16 +15416,26 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
   return inserted;
 };
 
-  const isManagerLoggedIn = (mgr) => {
-    if (!mgr) return false;
-    if (typeof mgr.is_logged_in === 'boolean') return mgr.is_logged_in;
-    if (typeof mgr.logged_in === 'boolean') return mgr.logged_in;
-    if (typeof mgr.online === 'boolean') return mgr.online;
+  const getManagerPresenceState = (mgr) => {
+    if (!mgr) return '로그아웃';
     const st = String(mgr.status || '').trim();
-    if (st === '로그인') return true;
-    if (st === '로그아웃' || st === '오프라인') return false;
-    return false;
+    if (st === '자리비움') return '자리비움';
+    if (st === '로그아웃' || st === '오프라인') return '로그아웃';
+
+    // last_seen_at 기준 30분 이상 비활성이고 로그인 플래그가 꺼져 있으면 자리비움 처리
+    if (mgr.is_logged_in === true || mgr.logged_in === true || mgr.online === true || st === '로그인') {
+      return '로그인';
+    }
+    if (mgr.last_seen_at) {
+      const diff = Date.now() - new Date(mgr.last_seen_at).getTime();
+      if (!Number.isNaN(diff) && diff >= 30 * 60 * 1000 && diff < 12 * 60 * 60 * 1000) {
+        return '자리비움';
+      }
+    }
+    return '로그아웃';
   };
+
+  const isManagerLoggedIn = (mgr) => getManagerPresenceState(mgr) === '로그인';
 
   const getAssignedParticipants = (mgr) => {
     const cleanMgrName = stripRolePrefix(mgr?.name).replace(/\s+/g, '').trim();
@@ -15097,7 +15511,7 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
       const cleanName = stripRolePrefix(m.name).trim();
       const roleVal = String(m.role || '매니저').trim();
       const loggedIn = isManagerLoggedIn(m);
-      const statusLabel = loggedIn ? '로그인' : '로그아웃';
+      const statusLabel = getManagerPresenceState(m);
 
       if (nameFilter !== 'ALL' && cleanName !== nameFilter) return false;
       if (roleFilter !== 'ALL' && roleVal.replace(/\s+/g, '') !== roleFilter.replace(/\s+/g, '')) {
@@ -15318,6 +15732,7 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
         >
           <option value="ALL">상태 전체</option>
           <option value="로그인">로그인</option>
+          <option value="자리비움">자리비움</option>
           <option value="로그아웃">로그아웃</option>
         </select>
 
@@ -15466,6 +15881,13 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                       const isSelected = selectedManager?.id === m.id;
                       const isChecked = selectedIds.includes(m.id);
                       const photoUrl = resolveRowManagerPhoto(m);
+                      const presenceState = getManagerPresenceState(m);
+                      const presenceClass =
+  presenceState === '로그인'
+    ? 'is-online'
+    : presenceState === '자리비움'
+    ? 'is-away'
+    : 'is-offline';
 
                       return (
                         <tr
@@ -15537,14 +15959,10 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                             <b>{assignedList.length}명</b>
                           </td>
                           <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                            <span
-                              className={`mgr-presence-badge mgr-status-hover-item ${
-                                loggedIn ? 'is-online' : 'is-offline'
-                              }`}
-                            >
-                              <span className="mgr-presence-dot" aria-hidden="true" />
-                              <span>{loggedIn ? '로그인' : '로그아웃'}</span>
-                            </span>
+                            <span className={`mgr-presence-badge mgr-status-hover-item ${presenceClass}`}>
+  <span className="mgr-presence-dot" aria-hidden="true" />
+  <span>{presenceState}</span>
+</span>
                           </td>
                           <td
                             style={{ textAlign: 'center', verticalAlign: 'middle' }}
@@ -15623,14 +16041,22 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                       >
                         {selectedManager.role || '매니저'}
                       </span>
-                      <span
-                        className={`mgr-presence-badge ${
-                          isManagerLoggedIn(selectedManager) ? 'is-online' : 'is-offline'
-                        }`}
-                      >
-                        <span className="mgr-presence-dot" aria-hidden="true" />
-                        <span>{isManagerLoggedIn(selectedManager) ? '로그인' : '로그아웃'}</span>
-                      </span>
+                      {/* 상세보기 헤더 배지 */}
+                      {(() => {
+                        const detailState = getManagerPresenceState(selectedManager);
+                        const detailClass =
+                          detailState === '로그인'
+                            ? 'is-online'
+                            : detailState === '자리비움'
+                            ? 'is-away'
+                            : 'is-offline';
+                        return (
+                          <span className={`mgr-presence-badge ${detailClass}`}>
+                            <span className="mgr-presence-dot" aria-hidden="true" />
+                            <span>{detailState}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
                     <p className="muted" style={{ fontSize: '12.5px', margin: '4px 0 0' }}>
                       담당 참여자 {selectedManagerParticipants.length}명
@@ -15677,7 +16103,7 @@ const setManagerPresence = async (supabaseClient, user, isLoggedIn) => {
                   </div>
                   <div className="summary-line">
                     <span>접속 상태</span>
-                    <b>{isManagerLoggedIn(selectedManager) ? '로그인' : '로그아웃'}</b>
+                    <b>{getManagerPresenceState(selectedManager)}</b>
                   </div>
                 </div>
 

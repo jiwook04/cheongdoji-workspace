@@ -3889,7 +3889,7 @@ tbody tr:hover {
 
 .linkage-rate-number {
   font-family: 'Pretendard', 'SUITE', sans-serif;
-  font-size: 42px;
+  font-size: 50px;
   font-weight: 800;
   line-height: 1.05;
   color: #0369a1;
@@ -3911,11 +3911,12 @@ tbody tr:hover {
 
 .linkage-rate-chart {
   position: relative;
-  width: 92px;
-  height: 92px;
+  width: 110px;
+  height: 110px;
   flex-shrink: 0;
   display: grid;
-  place-items: center;
+  place-items: center;  
+  transform: translate(-12px, -12px); /* 왼쪽으로 8px, 위쪽으로 6px 이동 */
 }
 
 .linkage-rate-chart svg {
@@ -5380,6 +5381,24 @@ tbody tr:hover {
 
 .mgr-presence-badge.is-offline .mgr-presence-dot {
   background: #ef4444;
+}
+
+/* 담당자 관리 - 자리비움 배지 & 점 */
+.mgr-presence-badge.is-away {
+  background-color: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.mgr-presence-badge.is-away .mgr-presence-dot {
+  background-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2);
+}
+
+/* 게시판 - 좌측 담당 매니저 자리비움 상태 점 */
+.board-presence-dot.is-away {
+  background-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
 }
 
 .mgr-detail-panel {
@@ -7692,17 +7711,17 @@ tbody tr:hover .fu-name-hover-item {
 .linkage-rate-card .linkage-rate-number small,
 .linkage-rate-card .linkage-rate-sub,
 .linkage-rate-card .linkage-rate-chart-label {
-  color: #1e40af !important;
+  color: #1e40af 
 }
 
 .linkage-rate-card svg circle.linkage-donut-track,
 .linkage-rate-card svg circle:first-of-type {
-  stroke: rgba(29, 78, 216, 0.18) !important;
+  stroke: rgba(29, 78, 216, 0.18) 
 }
 
 .linkage-rate-card svg circle.linkage-donut-progress,
 .linkage-rate-card svg circle:last-of-type {
-  stroke: #2563eb !important;
+  stroke: #2563eb 
   
 }
 .board-reaction-total-btn {
@@ -8309,4 +8328,207 @@ tbody tr:hover .fu-name-hover-item {
 }
 .sidebar[style*="background-image"] .nav-item {
   color: #e2e8f0;
+}
+/* 사후연계 테이블 이름 열 수직 가운데 정렬 보정 */
+.linkage-table td {
+  vertical-align: middle !important;
+}
+
+.linkage-name-cell {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px;
+  min-height: 28px;
+  line-height: 1 !important;
+}
+
+.linkage-profile-circle {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0;
+}
+
+.linkage-name-text {
+  display: inline-flex !important;
+  align-items: center !important;
+  line-height: 1.2 !important;
+  transform: translateY(0.5px); /* SUITE 폰트 베이스라인 미세 보정 */
+}
+/* === 사이트 설정 페이지 2단 분할 레이아웃 === */
+.site-settings-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-stack-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-stack-field input {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 9px 11px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  outline: none;
+}
+
+.settings-stack-field input:focus {
+  border-color: var(--accent);
+}
+
+.settings-menu-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--bg-app);
+}
+
+.settings-menu-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-menu-item-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-menu-item-header b {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.settings-menu-hide-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.settings-menu-hide-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-menu-item-body > input[type='text'] {
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  padding: 8px 10px;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  outline: none;
+}
+
+.settings-menu-item-body > input[type='text']:focus {
+  border-color: var(--accent);
+}
+
+@media (max-width: 960px) {
+  .site-settings-split-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* === [사후관리] 좌측 참여자 데이터베이스 & 우측 상세보기 세로폭 동일화 === */
+.fu-split-layout.pm-split-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 410px;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.fu-split-layout.pm-split-workspace:not(.has-inspector) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fu-split-layout .pm-table-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 492px;
+  height: 100%;
+  margin: 0;
+}
+
+.fu-split-layout .pm-table-scroll-area {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.fu-split-layout .fu-main-table {
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+}
+
+.fu-split-layout .fu-main-table tbody tr {
+  height: 50px;
+}
+
+.fu-split-layout .pm-table-footer {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+
+.fu-split-layout .fu-detail-drawer.pm-inspector-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 492px;
+  height: 100%;
+  margin: 0;
+}
+
+.fu-split-layout .fu-detail-drawer .pm-inspector-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.fu-split-layout .fu-detail-drawer .fu-detail-form {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+@media (max-width: 1120px) {
+  .fu-split-layout.pm-split-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
